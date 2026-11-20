@@ -92,6 +92,7 @@ class LectorBadgeQR:
         self._ultimo_intento_por_badge = {}   # badge_id -> timestamp (fallido)
         self._ultimo_badge_id = None          # último badge leído (cualquiera)
         self._ultimas_lecturas = []           # lista de LecturaBadge (últimas N)
+        self._observaciones = deque(maxlen=100)  # QR visibles en cada análisis
         self._contador_frames = 0
 
     # ------------------------------------------------------------------ inicio/parada
@@ -128,6 +129,13 @@ class LectorBadgeQR:
             self._ultimas_lecturas = []
             return lecturas
 
+    def obtener_observaciones(self):
+        """Devuelve los QR vistos en cada análisis, incluidos análisis vacíos."""
+        with self._lecturas_lock:
+            observaciones = list(self._observaciones)
+            self._observaciones.clear()
+            return observaciones
+
     # ------------------------------------------------------------------ bucle de detección (hilo separado)
 
     def _bucle_deteccion(self):
@@ -155,6 +163,7 @@ class LectorBadgeQR:
             versiones = self._preprocesar(frame)
 
             lecturas_encontradas = False
+            visibles = {}
             for versión in versiones:
                 data, puntos = self._intentar_decodificar(versión)
                 if not data:
@@ -172,6 +181,8 @@ class LectorBadgeQR:
                     if not badge.valido:
                         print(f"⚠️ QR inválido: {contenido}", flush=True)
                         continue
+
+                    visibles[badge.badge_id] = badge
 
                     caja = self._extraer_caja(
                         puntos_lista, i, frame.shape) \
@@ -214,8 +225,11 @@ class LectorBadgeQR:
                     print(f"✅ Badge leído: {badge.badge_id} ({badge.nombre})", flush=True)
                     lecturas_encontradas = True
 
-                if lecturas_encontradas:
+                if visibles:
                     break
+
+            with self._lecturas_lock:
+                self._observaciones.append(visibles)
 
             if not lecturas_encontradas:
                 frames_sin_qr += 1

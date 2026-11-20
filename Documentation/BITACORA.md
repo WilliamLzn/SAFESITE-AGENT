@@ -1301,3 +1301,9 @@ $env:HF_TOKEN = "hf_xxx"   # token de https://huggingface.co/settings/tokens
 - **Archivos versionados**: `src/safesite/panel.py`, `src/safesite/asistencia.py`, `src/safesite/config.py`, `src/safesite/modelo_datos.sql`, `docker-compose.yml`, `init_db.sql`, `Documentation/main.tex`, `Documentation/main_hito2.tex`, `main.tex` (raíz).
 - **Nota**: el usuario debe subir el commit a `origin/main` para tener respaldo externo.
 
+## E81 — Marcación por presentación de QR (20-nov-2026)
+
+- A petición del usuario, el panel alterna entrada y salida una vez por presentación del QR. Para volver a marcar, el lector debe observar dos análisis consecutivos sin ese QR; una pérdida aislada no rearma la marcación.
+- Cambios en `src/safesite/badge_reader.py` y `src/safesite/panel.py`; pruebas aisladas en `tests/test_presentacion_qr.py`. No se modificaron datos de asistencia ni reglas de cálculo.
+- Verificación: `.venv\Scripts\python.exe -m pytest tests -q` → 24 pruebas aprobadas; `.venv\Scripts\python.exe -m py_compile src\safesite\panel.py src\safesite\badge_reader.py` → sin errores. Pruebas deterministas, sin muestreo ni entrenamiento; no requieren semilla. Falta validar con webcam real y sus condiciones de lectura.
+

@@ -211,9 +211,87 @@ PAGINA = """<!DOCTYPE html>
   .epp-icon.falta { border-color:var(--alerta); background:rgba(239,68,68,0.14); color:var(--alerta); }
   .epp-icon.sin-detectar { border-color:var(--borde-suave); background:rgba(255,255,255,0.04); color:var(--texto-sec); }
 
+  /* Información operativa: no modifica la lógica de asistencia ni de EPP. */
+  .aviso-demo { margin:0 24px 16px; padding:12px 16px; border-left:3px solid #fbbf24;
+                background:rgba(251,191,36,.09); color:#fde68a; font-size:.82rem; line-height:1.5; }
+  .aviso-demo strong { color:#fef3c7; }
+  .conexion { margin:0 24px 12px; color:var(--texto-sec); font-size:.8rem; }
+  .conexion.error { color:#fca5a5; }
+  .leyenda-epp { margin:10px 2px 0; color:var(--texto-sec); font-size:.76rem; line-height:1.5; }
+  .boton:focus-visible { outline:3px solid #67e8f9; outline-offset:3px; }
+
+  /* Consola de obra: cámara protagonista y superficies de baja distracción. */
+  :root {
+    --fondo:#101315; --tarjeta:#1a1f22; --borde:#414a4c;
+    --borde-suave:#30383b; --texto:#f0f0eb; --texto-sec:#aab4b2;
+    --acento:#d9a268; --acento-2:#d9a268; --acento-3:#9cb8ad;
+    --ok:#8ac5a7; --alerta:#f17d70; --gris:#aab4b2;
+    --verde:#8ac5a7; --rojo:#f17d70; --azul:#a6c6d0;
+    --sombra-color:none; --borde-qr:#525e5c;
+  }
+  body { background:var(--fondo); }
+  .wrap { max-width:1600px; padding:28px 12px; }
+  .cabecera { display:flex; justify-content:space-between; gap:20px;
+              align-items:flex-start; padding:0 24px 20px; }
+  .marca { display:flex; align-items:center; gap:12px; }
+  .marca-icono { width:38px; height:38px; display:grid; place-items:center;
+                 background:#d9a268; color:#171b1b; font-weight:800; font-size:.9rem; }
+  .cabecera h1 { font-size:1.1rem; letter-spacing:.01em; }
+  .cabecera .sub { margin:5px 0 0; }
+  .cabecera-nota { color:var(--texto-sec); font-size:.75rem; text-align:right; line-height:1.5; }
+  .layout { grid-template-columns:minmax(0,1.35fr) minmax(340px,1fr); gap:18px; }
+  .izquierda, .derecha { min-width:0; }
+  .video-container { max-width:none; border-radius:6px; border:1px solid #384144; }
+  .video { border-radius:0; object-fit:contain; }
+  .estado-camara-overlay { left:16px; bottom:16px; transform:none; border-radius:3px;
+                           padding:8px 12px; background:rgba(16,19,21,.9);
+                           border-color:#535c5a; font-weight:500; }
+  .controles { padding:0 24px; margin-bottom:18px; align-items:center; }
+  .boton { background:#242a2c; border-color:#3b4446; border-radius:4px; padding:9px 13px; }
+  .boton:hover { background:#333938; border-color:#c99969; color:var(--texto); }
+  .boton:focus-visible { outline-color:#f1bd7c; }
+  .derecha { grid-template-rows:minmax(240px,1fr) auto auto; gap:12px; }
+  .derecha > div, #badge-contenedor { border-radius:5px; background:var(--tarjeta); }
+  #badge-contenedor { padding:14px; border-color:var(--borde-suave); }
+  #badge-cards { grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); }
+  .badge-card-compacta { border-radius:4px; background:#22282a; padding:14px;
+                         min-height:0; gap:8px; }
+  .badge-card-compacta:hover { transform:none; box-shadow:none; border-color:#64706d; }
+  .badge-card-compacta::before { background:#d9a268; height:2px; }
+  .badge-card-compacta .qr-placeholder { border-radius:4px; background:#171c1d; }
+  .badge-card-compacta .chip { border-radius:3px; }
+  .chip-activo { background:#244b3a; color:#c1edd2; box-shadow:none; }
+  .chip-bloqueado { background:#56332f; color:#ffd5cc; box-shadow:none; }
+  .badge-card-compacta .epp-icon, .badge-card-compacta .resumen-badge,
+  .badge-card-compacta .temporizador { border-radius:4px; }
+  .badge-card-compacta .temporizador { background:#262f2c; border-color:#43544c; }
+  .panel h2 { color:var(--texto); font-size:.9rem; }
+  .incidente, .alerta-jornada { border-radius:3px; }
+  .aviso-demo { background:#302a20; border-color:#d9a268; color:#e8c9a0; }
+  .aviso-demo strong { color:#f5e0c5; }
+  @media (max-width:900px) { .layout { grid-template-columns:1fr; } }
+  @media (max-width:700px) {
+    #badge-cards { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .layout { padding:0 16px 24px; }
+    .aviso-demo, .conexion { margin-left:16px; margin-right:16px; }
+  }
+  @media (max-width:440px) {
+    #badge-cards { grid-template-columns:1fr; }
+    .cabecera { padding:0 16px 16px; }
+    .cabecera-nota { display:none; }
+    .wrap { padding:18px 0; }
+  }
+
 </style></head><body><div class="wrap">
-<h1>👷 SafeSite-Agent — Supervisión en vivo</h1>
-<div class="sub" id="sub">conectando con la cámara…</div>
+<header class="cabecera">
+  <div class="marca">
+    <div class="marca-icono" aria-hidden="true">S</div>
+    <div><h1>SafeSite-Agent</h1><div class="sub" id="sub">Conectando con la cámara…</div></div>
+  </div>
+  <div class="cabecera-nota">Supervisión de obra<br>Acceso y equipo de protección</div>
+</header>
+<div class="aviso-demo"><strong>Modo de demostración:</strong> 10 segundos reales equivalen a 1 hora simulada. Las horas y los valores son estimaciones de prueba, no una liquidación de nómina.</div>
+<div class="conexion" id="conexion" role="status" aria-live="polite">Conectando con el panel…</div>
 <div class="controles">
   <button id="btn-wa" class="boton" onclick="toggleWA()">⏸️ Pausar WhatsApp</button>
   <button id="btn-alerta" class="boton" onclick="alertaManual()">📨 Enviar alerta ahora</button>
@@ -226,6 +304,7 @@ PAGINA = """<!DOCTYPE html>
       <img class="video" src="/video" alt="video en vivo">
       <div class="estado-camara-overlay" id="estado-camara">Reconociendo…</div>
     </div>
+    <p class="leyenda-epp">EPP: verde = detectado; rojo = posible falta; gris = no observado. Los indicadores muestran el fotograma, no una confirmación individual.</p>
     <div id="tarjetas-epp" style="display:none;">
       <div class="tarjetas" id="tarjetas"></div>
     </div>
@@ -348,7 +427,8 @@ async function refrescarBadge() {
         const estadoCls = detectado
           ? (val === true ? 'tiene' : (val === false ? 'falta' : 'sin-detectar'))
           : 'sin-detectar';
-        eppHtml += `<div class="epp-icon ${estadoCls}" id="epp-${clave}-${b.badge_id}">
+        const descripcion = val === true ? 'detectado' : (val === false ? 'posible falta' : 'no observado');
+        eppHtml += `<div class="epp-icon ${estadoCls}" id="epp-${clave}-${b.badge_id}" title="${clave}: ${descripcion}" aria-label="${clave}: ${descripcion}">
           ${iconosEPP[clave]||'❓'}<span class="nombre">${clave}</span>
         </div>`;
       });
@@ -358,10 +438,11 @@ async function refrescarBadge() {
       if (b.existe !== false) {
         resumenHtml = `
           <div class="resumen-badge">
-            <div class="row"><span class="label">Hoy:</span><span class="valor" id="horas-${b.badge_id}">${b.horas_hoy||0}</span> h</div>
-            <div class="row"><span class="label">Semana:</span><span class="valor" id="horas-semana-${b.badge_id}">${b.horas_semana||0}</span> h</div>
-            <div class="row"><span class="label">Valor semana:</span><span class="valor" id="valor-semana-${b.badge_id}">$${(b.valor_semana||0).toLocaleString('es-CO')}</span></div>
-            <div class="row"><span class="label">Estado:</span><span class="valor estado-${dentro?'adentro':'afuera'}">${estadoTexto}</span></div>
+            <div class="row"><span class="label">Hoy (simulado):</span><span class="valor"><span id="horas-${b.badge_id}">—</span> h</span></div>
+            <div class="row"><span class="label">Semana (simulado):</span><span class="valor"><span id="horas-semana-${b.badge_id}">—</span> h</span></div>
+            <div class="row"><span class="label">Tarifa de prueba:</span><span class="valor" id="tarifa-${b.badge_id}">—</span></div>
+            <div class="row"><span class="label">Estimado semanal:</span><span class="valor" id="valor-semana-${b.badge_id}">—</span></div>
+            <div class="row"><span class="label">Estado:</span><span class="valor" id="estado-${b.badge_id}">Consultando…</span></div>
             ${temporizadorHtml}
           </div>`;
       }
@@ -389,10 +470,10 @@ async function refrescarBadge() {
 
     // Vincular eventos de botones dinámicos
     document.querySelectorAll('.btn-entrada').forEach(btn => {
-      btn.onclick = (e) => marcarBadge(e.target.dataset.badge, 'entrada');
+      btn.onclick = (e) => marcarBadge(e.currentTarget.dataset.badge, 'entrada', e.currentTarget);
     });
     document.querySelectorAll('.btn-salida').forEach(btn => {
-      btn.onclick = (e) => marcarBadge(e.target.dataset.badge, 'salida');
+      btn.onclick = (e) => marcarBadge(e.currentTarget.dataset.badge, 'salida', e.currentTarget);
     });
 
     // Actualizar resúmenes y temporizadores para cada badge
@@ -406,13 +487,19 @@ async function refrescarBadge() {
             const v = document.getElementById(`valor-${b.badge_id}`);
             const hs = document.getElementById(`horas-semana-${b.badge_id}`);
             const vs = document.getElementById(`valor-semana-${b.badge_id}`);
+            const tarifa = document.getElementById(`tarifa-${b.badge_id}`);
             const e = document.getElementById(`estado-${b.badge_id}`);
             const t = document.getElementById(`temp-${b.badge_id}`);
             if (h) h.textContent = s.horas_hoy || 0;
             if (v) v.textContent = '$' + (s.valor_pagar || 0).toLocaleString('es-CO');
             if (hs) hs.textContent = s.horas_semana || 0;
             if (vs) vs.textContent = '$' + (s.valor_semana || 0).toLocaleString('es-CO');
-            if (e) e.textContent = s.dentro ? 'ADENTRO' : 'AFUERA';
+            if (tarifa) tarifa.textContent = '$' + (s.tarifa_por_hora || 0).toLocaleString('es-CO') + '/h';
+            if (e) {
+              e.textContent = s.dentro ? 'ADENTRO' : 'AFUERA';
+              e.classList.toggle('estado-adentro', s.dentro === true);
+              e.classList.toggle('estado-afuera', s.dentro !== true);
+            }
             if (t && s.dentro && s.horas_dentro_ahora !== null) {
               const totalSegundos = Math.floor(s.horas_dentro_ahora * 3600);
               const hh = Math.floor(totalSegundos / 3600);
@@ -428,9 +515,8 @@ async function refrescarBadge() {
   } catch (err) { /* reintenta en el proximo tick */ }
 }
 
-async function marcarBadge(badgeId, accion) {
+async function marcarBadge(badgeId, accion, btn) {
   if (!badgeId || badgeId === '—') return;
-  const btn = event.target;
   btn.disabled = true; btn.textContent = '⏳…';
   try {
     const r = await fetch('/badge/marcar/' + encodeURIComponent(badgeId) + '/' + accion, {method:'POST'});
@@ -452,7 +538,11 @@ async function marcarBadge(badgeId, accion) {
 async function refrescar() {
   try {
     const r = await fetch('/estado');
+    if (!r.ok) throw new Error('estado no disponible');
     const e = await r.json();
+    const conexion = document.getElementById('conexion');
+    conexion.textContent = 'Panel conectado';
+    conexion.classList.remove('error');
     document.getElementById('sub').textContent =
       `zona: ${e.zona} · perfil: ${e.perfil} · modelo: ${e.modelo} · ${e.whatsapp_modo}`;
     document.getElementById('estado-camara').textContent =
@@ -480,7 +570,11 @@ async function refrescar() {
       `<span class="punto"></span>procesando a ${e.fps} FPS · latencia ${e.latencia_ms} ms/frame · ${e.frames} frames`;
     refrescarBadge();
     refrescarJornadaAlertas(e.alertas_jornada || []);
-  } catch (err) { /* reintenta en el proximo tick */ }
+  } catch (err) {
+    const conexion = document.getElementById('conexion');
+    conexion.textContent = 'Sin conexión con el panel. Comprueba que el servidor siga activo.';
+    conexion.classList.add('error');
+  }
 }
 
 async function refrescarJornadaAlertas(alertas) {
@@ -532,7 +626,7 @@ async function forzarSalida(badgeId) {
 }
 
 setInterval(refrescar, 1500); refrescar();
-</div></script></body></html>"""
+</script></div></body></html>"""
 
 
 class ActuadorWhatsAppAsync(ActuadorWhatsApp):
@@ -564,6 +658,27 @@ class ActuadorWhatsAppAsync(ActuadorWhatsApp):
 
     def alertar(self, incidente, frame_anotado=None, ruta_frame=None):
         self.alertar_lote([incidente], frame_anotado, ruta_frame)
+
+
+class ControlPresentacionQR:
+    """Emite una vez por presentación; rearma tras análisis sin ese QR."""
+
+    def __init__(self, ausencias_para_rearmar=2):
+        self.ausencias_para_rearmar = ausencias_para_rearmar
+        self._ausencias = {}
+
+    def observar(self, visibles):
+        nuevos = []
+        for badge_id, badge in visibles.items():
+            if badge_id not in self._ausencias:
+                nuevos.append(badge)
+            self._ausencias[badge_id] = 0
+        for badge_id in list(self._ausencias):
+            if badge_id not in visibles:
+                self._ausencias[badge_id] += 1
+                if self._ausencias[badge_id] >= self.ausencias_para_rearmar:
+                    del self._ausencias[badge_id]
+        return nuevos
 
 
 class PanelSafeSite:
@@ -606,7 +721,7 @@ class PanelSafeSite:
         self.lector_qr.iniciar()  # hilo separado: no bloquea el video
         self.ultima_lectura = None   # LecturaBadge más reciente
         self.badges_activos = {}     # badge_id -> {"datos": dict, "ultima_deteccion": float}
-        self._ultima_marcacion = {}  # badge_id -> timestamp de última entrada/salida automática
+        self._presentaciones_qr = ControlPresentacionQR()
         # Las cards de badge se mantienen visibles hasta que el trabajador
         # marque salida (no expiran por tiempo).
 
@@ -632,6 +747,19 @@ class PanelSafeSite:
                 # ---------- lectura de badge QR (hilo separado, no bloquea) ----------
                 self.lector_qr.encolar_frame(frame)
                 lecturas = self.lector_qr.obtener_lecturas()
+                for observacion in self.lector_qr.obtener_observaciones():
+                    for badge in self._presentaciones_qr.observar(observacion):
+                        if badge.estado_badge != "activo":
+                            continue
+                        try:
+                            bid_qr = badge.badge_id
+                            if registro_asistencia.esta_dentro(bid_qr):
+                                resultado = registro_asistencia.marcar_salida(bid_qr)
+                            else:
+                                resultado = registro_asistencia.marcar_entrada(bid_qr)
+                            print(f"🚪 [QR] {bid_qr}: {resultado}", flush=True)
+                        except Exception as e:
+                            print(f"❌ [QR] error marcando {badge.badge_id}: {e}", flush=True)
                 print(f"📡 [bucle] lecturas QR obtenidas: {len(lecturas)}", flush=True)
 
                 ahora_ts = time.time()
@@ -755,27 +883,6 @@ class PanelSafeSite:
                         }
                         print(f"💾 [bucle] badge guardado en badges_activos: {bid}", flush=True)
 
-                        # ---------- entrada/salida automática al reconocer el QR ----------
-                        if lectura.badge.valido and lectura.badge.estado_badge == "activo":
-                            ultima = self._ultima_marcacion.get(bid, 0)
-                            print(f"⏱️ [bucle] cooldown check: ahora_ts={ahora_ts:.1f}, ultima={ultima:.1f}, diff={ahora_ts-ultima:.1f}s", flush=True)
-                            if ahora_ts - ultima >= 5.0:  # cooldown de 5s entre marcaciones
-                                try:
-                                    dentro = registro_asistencia.esta_dentro(bid)
-                                    print(f"🚪 [bucle] esta_dentro({bid})={dentro}", flush=True)
-                                    if dentro:
-                                        print(f"🚪 [bucle] llamando a marcar_salida({bid})…", flush=True)
-                                        registro_asistencia.marcar_salida(bid)
-                                        print(f"🚪 [bucle] SALIDA automática: {bid} ({nombre})", flush=True)
-                                    else:
-                                        print(f"✅ [bucle] llamando a marcar_entrada({bid})…", flush=True)
-                                        registro_asistencia.marcar_entrada(bid)
-                                        print(f"✅ [bucle] ENTRADA automática completada: {bid} ({nombre})", flush=True)
-                                    self._ultima_marcacion[bid] = ahora_ts
-                                    print(f"💾 [bucle] _ultima_marcacion[{bid}]={ahora_ts:.1f}", flush=True)
-                                except Exception as e:
-                                    print(f"❌ [bucle] Error marcando badge {bid}: {type(e).__name__}: {e}", flush=True)
-                                    self._ultima_marcacion[bid] = ahora_ts  # evitar reintento inmediato
                 self.frames += 1
                 ahora = time.time()
                 if ahora - self.marca_fps >= 1.0:
