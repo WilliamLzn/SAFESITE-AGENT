@@ -27,12 +27,17 @@ y registrar entrada/salida.
 
 import threading
 import time
+import base64
 from collections import deque
 from dataclasses import dataclass
 from typing import Optional, List, Tuple
 
 import cv2
 import numpy as np
+try:
+    import zxingcpp
+except ImportError:
+    zxingcpp = None  # respaldo OpenCV si aún no se instaló la dependencia
 
 
 @dataclass
@@ -47,6 +52,7 @@ class Badge:
     crudo: str             # contenido completo del QR
     timestamp: float       # momento de la lectura
     valido: bool = True    # False si el formato no es el esperado
+    qr_imagen: str = ""   # recorte del fotograma, sin persistir en disco
 
 
 @dataclass
@@ -94,6 +100,8 @@ class LectorBadgeQR:
         self._ultimas_lecturas = []           # lista de LecturaBadge (últimas N)
         self._observaciones = deque(maxlen=100)  # QR visibles en cada análisis
         self._contador_frames = 0
+        self._ultimo_analisis = 0.0
+        self._ultimo_invalido = 0.0
 
     # ------------------------------------------------------------------ inicio/parada
 
@@ -120,6 +128,10 @@ class LectorBadgeQR:
         if not self._iniciado:
             return
         with self._cola_lock:
+            self._contador_frames += 1
+            if self._contador_frames % self.detectar_cada_n_frames:
+                return
+            self._cola_frames.clear()
             self._cola_frames.append(frame.copy())
 
     def obtener_lecturas(self) -> List[LecturaBadge]:
@@ -136,25 +148,28 @@ class LectorBadgeQR:
             self._observaciones.clear()
             return observaciones
 
+    def diagnostico(self):
+        """Estado del lector, sin exponer el contenido privado de los QR."""
+        with self._lecturas_lock:
+            return {"activo": bool(self._hilo_deteccion and self._hilo_deteccion.is_alive()),
+                    "ultimo_analisis": self._ultimo_analisis,
+                    "ultimo_invalido": self._ultimo_invalido}
+
     # ------------------------------------------------------------------ bucle de detección (hilo separado)
 
     def _bucle_deteccion(self):
         """Bucle principal del hilo: procesa frames de la cola y detecta QRs."""
-        contador_local = 0
         frames_sin_qr = 0
         while not self._detener:
             # Obtener un frame de la cola
             frame = None
             with self._cola_lock:
                 if self._cola_frames:
-                    frame = self._cola_frames.popleft()
+                    frame = self._cola_frames.pop()
+                    self._cola_frames.clear()
 
             if frame is None:
                 time.sleep(0.005)  # evitar busy-wait
-                continue
-
-            contador_local += 1
-            if contador_local % self.detectar_cada_n_frames != 0:
                 continue
 
             ahora = time.time()
@@ -162,9 +177,8 @@ class LectorBadgeQR:
             # Generar versiones preprocesadas del frame
             versiones = self._preprocesar(frame)
 
-            lecturas_encontradas = False
             visibles = {}
-            for versión in versiones:
+            for indice_version, versión in enumerate(versiones):
                 data, puntos = self._intentar_decodificar(versión)
                 if not data:
                     continue
@@ -172,22 +186,32 @@ class LectorBadgeQR:
                 datos_lista = data if isinstance(data, list) else [data]
                 puntos_lista = puntos if puntos is not None else []
 
-                print(f"🔍 QR detectado! Contenido: {datos_lista}", flush=True)
-
                 for i, contenido in enumerate(datos_lista):
                     if not contenido:
                         continue
                     badge = self._parsear_qr(contenido, ahora)
                     if not badge.valido:
-                        print(f"⚠️ QR inválido: {contenido}", flush=True)
+                        with self._lecturas_lock:
+                            self._ultimo_invalido = ahora
                         continue
-
-                    visibles[badge.badge_id] = badge
 
                     caja = self._extraer_caja(
                         puntos_lista, i, frame.shape) \
                         if puntos_lista is not None and len(puntos_lista) > i \
                         else [0, 0, frame.shape[1], frame.shape[0]]
+                    if indice_version == 3:
+                        x1, y1, x2, y2 = caja
+                        h, w = frame.shape[:2]
+                        caja = [w - x2, h - y2, w - x1, h - y1]
+                    x1, y1, x2, y2 = map(int, caja)
+                    h, w = frame.shape[:2]
+                    x1, x2 = max(0, x1), min(w, x2)
+                    y1, y2 = max(0, y1), min(h, y2)
+                    if x2 > x1 and y2 > y1 and (x2-x1) < w and (y2-y1) < h:
+                        ok, imagen = cv2.imencode(".jpg", frame[y1:y2, x1:x2])
+                        if ok:
+                            badge.qr_imagen = "data:image/jpeg;base64," + base64.b64encode(imagen).decode("ascii")
+                    visibles[badge.badge_id] = badge
 
                     # --- lógica de cooldown ---
                     ultima_ok = self._ultima_lectura_por_badge.get(
@@ -222,19 +246,20 @@ class LectorBadgeQR:
                         if len(self._ultimas_lecturas) > 50:
                             self._ultimas_lecturas = self._ultimas_lecturas[-50:]
 
-                    print(f"✅ Badge leído: {badge.badge_id} ({badge.nombre})", flush=True)
-                    lecturas_encontradas = True
+                    if es_nuevo:
+                        print(f"✅ Badge leído: {badge.badge_id} ({badge.nombre})", flush=True)
 
                 if visibles:
                     break
 
             with self._lecturas_lock:
                 self._observaciones.append(visibles)
+                self._ultimo_analisis = time.time()
 
-            if not lecturas_encontradas:
+            if not visibles:
                 frames_sin_qr += 1
                 if frames_sin_qr % 100 == 0:
-                    print(f"⏳ Esperando QR... ({frames_sin_qr} frames sin detectar)", flush=True)
+                    print("⏳ Lector QR activo; esperando una credencial legible.", flush=True)
             else:
                 frames_sin_qr = 0
 
@@ -267,7 +292,22 @@ class LectorBadgeQR:
 
     @staticmethod
     def _intentar_decodificar(imagen: np.ndarray) -> Tuple[Optional[str], Optional[np.ndarray]]:
-        """Intenta decodificar un QR en una imagen dada."""
+        """Decodifica con ZXing; conserva OpenCV como respaldo."""
+        if zxingcpp is not None:
+            try:
+                codigos = zxingcpp.read_barcodes(
+                    imagen, formats=zxingcpp.BarcodeFormat.QRCode,
+                    try_rotate=True, try_downscale=True)
+                if codigos:
+                    textos = [codigo.text for codigo in codigos]
+                    puntos = np.array([
+                        [[p.x, p.y] for p in (
+                            codigo.position.top_left, codigo.position.top_right,
+                            codigo.position.bottom_right, codigo.position.bottom_left)]
+                        for codigo in codigos], dtype=np.float32)
+                    return (textos[0] if len(textos) == 1 else textos), puntos
+            except Exception:
+                pass  # OpenCV sigue disponible como respaldo
         try:
             data, puntos, _ = cv2.QRCodeDetector().detectAndDecode(imagen)
             if data:

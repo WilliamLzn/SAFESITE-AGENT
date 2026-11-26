@@ -129,6 +129,26 @@ class RegistroAsistencia:
             est = self._estado_actual.get(badge_id)
             return bool(est and est.get("dentro", False))
 
+    def resumen_panel(self):
+        """Estado de asistencia y marcaciones de hoy, sin modificar registros."""
+        hoy = datetime.now().strftime("%Y-%m-%d")
+        with self.lock:
+            dentro = sum(bool(e.get("dentro")) for e in self._estado_actual.values())
+            try:
+                with open(ARCHIVO_MARCACIONES, encoding="utf-8") as archivo:
+                    marcaciones = [json.loads(linea) for linea in archivo if linea.strip()]
+            except FileNotFoundError:
+                marcaciones = []
+        hoy_marcaciones = [m for m in marcaciones if m.get("fecha") == hoy]
+        eventos = []
+        for m in reversed(hoy_marcaciones[-20:]):
+            empleado = self.empleado_por_badge(m.get("badge")) or {}
+            eventos.append({"hora": m.get("hora", ""), "tipo": m.get("tipo", ""),
+                            "nombre": empleado.get("nombre", m.get("badge", "Desconocido"))})
+        return {"dentro": dentro,
+                "entradas_hoy": sum(m.get("tipo") == "entrada" for m in hoy_marcaciones),
+                "eventos": eventos}
+
     # ---------------------------------------------------------------- marcar
 
     def marcar_entrada(self, badge_id: str) -> dict:

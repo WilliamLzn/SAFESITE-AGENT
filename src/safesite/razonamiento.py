@@ -45,9 +45,13 @@ class Incidente:
 class Razonamiento:
     """Evalua observaciones y decide cuando hay un incidente confirmado."""
 
-    def __init__(self, umbrales_incumplimiento=None, coherencia=None):
+    def __init__(self, umbrales_incumplimiento=None, coherencia=None,
+                 k_frames=None):
         # estado de corto plazo: (zona, clase_id) -> info de la racha actual
         self._rachas = {}
+        self.k_frames = config.K_FRAMES_CONFIRMACION if k_frames is None else k_frames
+        if not isinstance(self.k_frames, int) or isinstance(self.k_frames, bool) or self.k_frames < 1:
+            raise ValueError("k_frames debe ser un entero positivo")
         # E33: umbral POR CLASE `no_*` (perfil VIVO calibrado en el piloto).
         # None = umbral global de evaluacion (config.UMBRAL_INCUMPLIMIENTO).
         self.umbrales_incumplimiento = umbrales_incumplimiento
@@ -101,7 +105,7 @@ class Razonamiento:
                 racha["conf_max"] = max(racha["conf_max"], conf)
 
             racha = self._rachas[clave]
-            if racha["n"] == config.K_FRAMES_CONFIRMACION:
+            if racha["n"] == self.k_frames:
                 # punto exacto de confirmacion: emitir una sola vez
                 confirmados.append(Incidente(
                     zona=zona,

@@ -18,13 +18,14 @@ Abre http://localhost:5000 en el navegador.
 """
 import argparse
 import collections
+import logging
 import queue
 import threading
 import time
 from datetime import datetime
 
 import cv2
-from flask import Flask, Response, jsonify
+from flask import Flask, Response, jsonify, request
 
 from . import config
 from .actuarios import ActuadorConsola, ActuadorWhatsApp
@@ -33,6 +34,7 @@ from .percepcion import Percepcion
 from .razonamiento import Incidente
 from .badge_reader import LectorBadgeQR
 from .asistencia import registro_asistencia
+from .laboratorio import comparar_k
 
 PAGINA = """<!DOCTYPE html>
 <html lang="es"><head>
@@ -282,6 +284,56 @@ PAGINA = """<!DOCTYPE html>
     .wrap { padding:18px 0; }
   }
 
+  .navegacion { display:flex; gap:8px; padding:0 24px 16px; flex-wrap:wrap; }
+  .navegacion button[aria-selected="true"] { border-color:#d9a268; color:#ffe1b9; }
+  .vista[hidden] { display:none !important; }
+  .layout-camara { display:block; }
+  .layout-camara .video-container { width:min(100%, 1000px, max(280px, calc(177.78vh - 462.23px))); max-width:100%; }
+  .identidad-overlay { position:absolute; z-index:51; right:16px; bottom:16px;
+    width:min(360px, 70%); display:flex; gap:12px; padding:12px;
+    background:rgba(14,20,19,.94); border:1px solid #718379; border-radius:5px;
+    color:#f5f5f0; font-size:.83rem; }
+  .identidad-overlay[hidden] { display:none; }
+  .identidad-overlay img { width:72px; height:72px; object-fit:contain; background:white; }
+  .identidad-overlay p { margin:4px 0; }
+  .identidad-overlay .nota { color:#bfcac4; font-size:.74rem; }
+  .laboratorio { padding:0 24px 32px; max-width:900px; }
+  .laboratorio label { display:block; margin:16px 0 6px; }
+  .laboratorio input { padding:8px; width:90px; }
+  .comparacion { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin-top:18px; }
+  .comparacion > div { border:1px solid var(--borde); padding:16px; }
+  button:focus-visible, input:focus-visible { outline:3px solid #f1bd7f; outline-offset:2px; }
+  @media (max-width:700px) { .identidad-overlay { width:75%; bottom:55px; right:8px; }
+    .identidad-overlay img { width:48px; height:48px; } }
+  .identidad-overlay { width:min(430px, 75%); }
+  .identidad-epp { display:flex; gap:5px 12px; flex-wrap:wrap; margin:7px 0; }
+  .epp-si { color:#8be3ab; } .epp-no { color:#ff9d93; } .epp-duda { color:#bbc6c2; }
+  .identidad-registro { font-size:.75rem; color:#bfcac4; }
+  .badge-actions .boton.estado-actual { background:#245a40; border-color:#78dda1; color:#ecfff2; font-weight:700; }
+  .badge-card-compacta .epp-icon.tiene { border-color:#76d99c; color:#b8f4c9; background:#244b37; }
+  .badge-card-compacta .epp-icon.falta { border-color:#f18d81; color:#ffd0c9; background:#552f2b; }
+  .badge-card-compacta .epp-icon.sin-detectar { border-color:#74817e; color:#c1c9c7; background:#30393a; }
+  .epp-nota { color:#b8c4c2; font-size:.7rem; line-height:1.35; margin:4px 0; }
+  #vista-dashboard-contenido { padding:0 24px 28px; }
+  #vista-dashboard-contenido .derecha { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:auto; height:auto; gap:14px; align-items:start; }
+  #vista-dashboard-contenido .panel, #badge-contenedor { margin:0; min-width:0; }
+  #vista-dashboard-contenido #badge-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,300px)); gap:12px; }
+  .indicadores { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:12px 0 20px; }
+  .indicador { border-left:3px solid #d9a268; padding:8px 12px; background:#20292a; }
+  .indicador strong { display:block; font-size:1.55rem; color:#f4eee4; }
+  .indicador span { color:#b8c4c2; font-size:.76rem; }
+  #marcaciones-hoy { max-height:250px; overflow:auto; }
+  .laboratorio { max-width:1200px; }
+  .lab-intro { max-width:76ch; color:#c7d0cc; line-height:1.6; }
+  .lab-pasos { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:20px 0; }
+  .lab-pasos > div, .lab-controles { padding:18px; background:#1b2526; border-left:3px solid #d9a268; }
+  .lab-pasos p { color:#bdc9c6; line-height:1.5; margin-bottom:0; }
+  .comparacion > div { background:#202b2b; line-height:1.6; }
+  .comparacion strong { color:#f2d2aa; }
+  @media (max-width:750px) {
+    #vista-dashboard-contenido .derecha, .lab-pasos { grid-template-columns:1fr; }
+    .indicadores { grid-template-columns:1fr; }
+  }
 </style></head><body><div class="wrap">
 <header class="cabecera">
   <div class="marca">
@@ -290,27 +342,49 @@ PAGINA = """<!DOCTYPE html>
   </div>
   <div class="cabecera-nota">Supervisión de obra<br>Acceso y equipo de protección</div>
 </header>
-<div class="aviso-demo"><strong>Modo de demostración:</strong> 10 segundos reales equivalen a 1 hora simulada. Las horas y los valores son estimaciones de prueba, no una liquidación de nómina.</div>
 <div class="conexion" id="conexion" role="status" aria-live="polite">Conectando con el panel…</div>
+<nav class="navegacion" aria-label="Secciones del panel">
+  <button class="boton" data-vista="camara" aria-selected="true" onclick="cambiarVista('camara')">Cámara</button>
+  <button class="boton" data-vista="dashboard" aria-selected="false" onclick="cambiarVista('dashboard')">Dashboard</button>
+  <button class="boton" data-vista="laboratorio" aria-selected="false" onclick="cambiarVista('laboratorio')">Laboratorio</button>
+</nav>
+<section class="vista" id="vista-dashboard" hidden>
+<div class="aviso-demo"><strong>Modo de demostración:</strong> 10 segundos reales equivalen a 1 hora simulada. Las horas y los valores son estimaciones de prueba, no una liquidación de nómina.</div>
 <div class="controles">
   <button id="btn-wa" class="boton" onclick="toggleWA()">⏸️ Pausar WhatsApp</button>
   <button id="btn-alerta" class="boton" onclick="alertaManual()">📨 Enviar alerta ahora</button>
   <span class="faltas-badge" id="faltas-badge"></span>
 </div>
+</section>
 
-<div class="layout">
+<div class="layout layout-camara vista" id="vista-camara">
   <div class="izquierda">
     <div class="video-container">
       <img class="video" src="/video" alt="video en vivo">
       <div class="estado-camara-overlay" id="estado-camara">Reconociendo…</div>
+      <div class="identidad-overlay" id="identidad-overlay" hidden aria-live="polite">
+        <img id="identidad-qr" alt="Recorte del QR reconocido" hidden>
+        <div><strong id="identidad-nombre"></strong><p id="identidad-marcacion"></p>
+          <div class="identidad-epp" id="identidad-epp"></div>
+          <p class="identidad-registro" id="identidad-registro"></p>
+          <p class="nota">EPP observado en la escena, no verificado por persona.</p></div>
+      </div>
     </div>
     <p class="leyenda-epp">EPP: verde = detectado; rojo = posible falta; gris = no observado. Los indicadores muestran el fotograma, no una confirmación individual.</p>
+    <p class="leyenda-epp" id="diagnostico-qr" role="status">Iniciando lector QR…</p>
     <div id="tarjetas-epp" style="display:none;">
       <div class="tarjetas" id="tarjetas"></div>
     </div>
   </div>
 
+</div>
+<section class="vista" id="vista-dashboard-contenido" hidden>
   <div class="derecha">
+    <div class="panel"><h2>Resumen operativo</h2>
+      <div class="indicadores" id="resumen-operativo">Cargando asistencia…</div>
+      <h2>Marcaciones de hoy</h2>
+      <div id="marcaciones-hoy">Sin marcaciones todavía.</div>
+    </div>
     <div id="badge-contenedor">
       <div class="badge-none" id="badge-none">
         ⏳ Esperando badge QR frente a la cámara…
@@ -329,12 +403,101 @@ PAGINA = """<!DOCTYPE html>
       <div id="log-jornada"><div class="vacio">sin alertas de jornada…</div></div>
     </div>
   </div>
-</div>
+</section>
+<section class="vista laboratorio" id="vista-laboratorio" hidden>
+  <h2>Laboratorio de decisiones</h2>
+  <p class="lab-intro">Prueba cómo cambia la decisión del agente al exigir más o menos observaciones consecutivas.
+  Comparamos las mismas dos imágenes simuladas; no cambiamos el agente en vivo, no usamos la cámara ni enviamos alertas.</p>
+  <div class="lab-pasos">
+    <div><strong>1. La escena</strong><p>El modelo detecta «sin casco» en dos fotogramas consecutivos, con confianza 38 %. La detección ya pasó el filtro.</p></div>
+    <div><strong>2. La regla K</strong><p>K indica cuántos fotogramas consecutivos necesita el agente antes de confirmar un incidente.</p></div>
+    <div><strong>3. La comparación</strong><p>La base usa K=2. Cambia K y observa si la misma evidencia sigue siendo suficiente.</p></div>
+  </div>
+  <div class="lab-controles">
+  <label for="lab-k">Confirmaciones necesarias (K, entre 1 y 10)</label>
+  <input id="lab-k" type="number" min="1" max="10" value="3">
+  <button class="boton" onclick="compararLaboratorio()">Comparar con la base</button>
+  <button class="boton" onclick="restablecerLaboratorio()">Restablecer</button>
+  <div id="lab-resultado" role="status"></div>
+  </div>
+</section>
 <script>
 let ultimosIds = "";
 
-function actualizarBotonWA(activo) {
+function cambiarVista(vista) {
+  for (const id of ['camara', 'dashboard', 'dashboard-contenido', 'laboratorio']) {
+    document.getElementById('vista-' + id).hidden =
+      id === 'dashboard-contenido' ? vista !== 'dashboard' : id !== vista;
+  }
+  document.querySelectorAll('.navegacion button').forEach(b =>
+    b.setAttribute('aria-selected', String(b.dataset.vista === vista)));
+}
+async function compararLaboratorio() {
+  const salida = document.getElementById('lab-resultado');
+  const campo = document.getElementById('lab-k');
+  if (!campo.checkValidity() || !campo.value) {
+    salida.textContent = 'Introduce un número entero entre 1 y 10.'; return;
+  }
+  try {
+    const r = await fetch('/laboratorio/k', {method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify({k:Number(campo.value)})});
+    const datos = await r.json();
+    if (!r.ok) { salida.textContent = datos.error; return; }
+    const descripcion = x => x.confirmado ? 'Incidente confirmado' : 'Sin confirmación';
+    salida.innerHTML = '';
+    const titulo = document.createElement('p'); titulo.textContent = datos.escenario;
+    const tabla = document.createElement('div'); tabla.className = 'comparacion';
+    for (const [etiqueta, x] of [['Base', datos.base], ['Tu configuración', datos.comparacion]]) {
+      const tarjeta = document.createElement('div');
+      tarjeta.textContent = `${etiqueta}: K=${x.k}. ${descripcion(x)}. ` +
+        x.frames.map(f => `Fotograma ${f.frame}: ${f.confirmado ? 'confirma' : 'no confirma'}`).join('; ');
+      tabla.appendChild(tarjeta);
+    }
+    const explicacion = document.createElement('p');
+    explicacion.textContent = `Con dos detecciones consecutivas, K=${datos.comparacion.k} ` +
+      (datos.comparacion.confirmado ? 'alcanza la confirmación.' : 'no alcanza la confirmación.');
+    salida.append(titulo, tabla, explicacion);
+  } catch (err) { salida.textContent = 'No se pudo ejecutar la comparación.'; }
+}
+function restablecerLaboratorio() {
+  document.getElementById('lab-k').value = 3;
+  document.getElementById('lab-resultado').textContent = '';
+}
+function actualizarIdentidad(b) {
+  const tarjeta = document.getElementById('identidad-overlay');
+  tarjeta.hidden = !b;
+  if (!b) return;
+  document.getElementById('identidad-nombre').textContent = `${b.nombre || 'Desconocido'} · ${b.puesto || 'Sin puesto'}`;
+  const m = b.marcacion || {};
+  document.getElementById('identidad-marcacion').textContent = m.ok
+    ? `${m.tipo === 'entrada' ? 'Entrada' : 'Salida'} registrada · ${m.hora}`
+    : (m.detalle || 'Marcación no registrada');
+  const epp = b.epp || {};
+  const listaEpp = document.getElementById('identidad-epp');
+  listaEpp.replaceChildren();
+  for (const [nombre, valor] of Object.entries(epp)) {
+    const elemento = document.createElement('span');
+    elemento.className = valor === true ? 'epp-si' : valor === false ? 'epp-no' : 'epp-duda';
+    elemento.textContent = `${nombre}: ${valor === true ? 'detectado' : valor === false ? 'posible falta' : 'sin evidencia'}`;
+    listaEpp.appendChild(elemento);
+  }
+  if (!Object.keys(epp).length) listaEpp.textContent = 'Sin evidencia de escena disponible';
+  document.getElementById('identidad-registro').textContent = b.registrado
+    ? 'Credencial registrada · portador no verificado'
+    : 'Credencial no encontrada o datos no coinciden';
+  const img = document.getElementById('identidad-qr');
+  img.hidden = !b.qr_imagen;
+  if (b.qr_imagen) img.src = b.qr_imagen;
+}
+function actualizarBotonWA(activo, modo) {
   const b = document.getElementById('btn-wa');
+  const deshabilitado = modo === 'DESHABILITADO';
+  b.disabled = deshabilitado;
+  document.getElementById('btn-alerta').disabled = deshabilitado;
+  if (deshabilitado) {
+    b.textContent = 'WhatsApp deshabilitado';
+    return;
+  }
   b.textContent = activo ? '⏸️ Pausar WhatsApp' : '▶️ Reanudar WhatsApp';
   b.classList.toggle('apagado', !activo);
 }
@@ -343,7 +506,7 @@ async function toggleWA() {
   try {
     const r = await fetch('/whatsapp/toggle', {method:'POST'});
     const e = await r.json();
-    actualizarBotonWA(e.whatsapp_activo);
+    actualizarBotonWA(e.whatsapp_activo, e.whatsapp_modo);
   } catch (err) { /* el proximo refresco resincroniza */ }
 }
 
@@ -420,13 +583,11 @@ async function refrescarBadge() {
 
       // Iconos EPP: gris inicialmente, rojo/verde solo si detectado_recientemente
       const detectado = b.detectado_recientemente === true;
-      const epp = detectado ? (b.epp || {}) : {};
+      const epp = b.epp || {};
       let eppHtml = '';
       Object.entries(mapeoEPP).forEach(([clave]) => {
         const val = epp[clave];
-        const estadoCls = detectado
-          ? (val === true ? 'tiene' : (val === false ? 'falta' : 'sin-detectar'))
-          : 'sin-detectar';
+        const estadoCls = val === true ? 'tiene' : (val === false ? 'falta' : 'sin-detectar');
         const descripcion = val === true ? 'detectado' : (val === false ? 'posible falta' : 'no observado');
         eppHtml += `<div class="epp-icon ${estadoCls}" id="epp-${clave}-${b.badge_id}" title="${clave}: ${descripcion}" aria-label="${clave}: ${descripcion}">
           ${iconosEPP[clave]||'❓'}<span class="nombre">${clave}</span>
@@ -454,13 +615,15 @@ async function refrescarBadge() {
           <div class="sub">${b.puesto || '—'}</div>
           <span class="chip ${chipClass}">${chipText}</span>
           <div class="epp-iconos">${eppHtml}</div>
+          <p class="epp-nota">Última observación de la escena durante su escaneo; no verifica el EPP individual.</p>
           <div class="badge-meta">
             <div>Badge: ${b.badge_id || '—'}</div>
             <div>Turno: ${b.turno || '—'}</div>
+            <div>Estado actual: ${b.dentro === true ? 'dentro' : b.dentro === false ? 'fuera' : 'desconocido'}</div>
           </div>
           <div class="badge-actions">
-            <button class="boton btn-entrada" data-badge="${b.badge_id}">✅ Entrada</button>
-            <button class="boton btn-salida" data-badge="${b.badge_id}">🚪 Salida</button>
+            <button class="boton btn-entrada ${b.dentro === true ? 'estado-actual' : ''}" aria-pressed="${b.dentro === true}" data-badge="${b.badge_id}">✅ Entrada</button>
+            <button class="boton btn-salida ${b.dentro === false ? 'estado-actual' : ''}" aria-pressed="${b.dentro === false}" data-badge="${b.badge_id}">🚪 Salida</button>
           </div>
           ${resumenHtml}
         </div>`;
@@ -540,6 +703,7 @@ async function refrescar() {
     const r = await fetch('/estado');
     if (!r.ok) throw new Error('estado no disponible');
     const e = await r.json();
+    actualizarIdentidad(e.qr_visible);
     const conexion = document.getElementById('conexion');
     conexion.textContent = 'Panel conectado';
     conexion.classList.remove('error');
@@ -547,6 +711,16 @@ async function refrescar() {
       `zona: ${e.zona} · perfil: ${e.perfil} · modelo: ${e.modelo} · ${e.whatsapp_modo}`;
     document.getElementById('estado-camara').textContent =
       e.estado_camara_mensaje || 'Reconociendo…';
+    const qr = e.lector_qr;
+    document.getElementById('diagnostico-qr').textContent = !qr.activo
+      ? 'Lector QR detenido. Reinicia el panel y revisa la consola.'
+      : !qr.ultimo_analisis
+        ? 'Iniciando análisis de QR…'
+        : qr.invalido_reciente
+          ? 'QR leído, pero no tiene el formato de credencial SafeSite.'
+          : qr.analisis_atrasado
+            ? 'El lector QR tarda en responder. Revisa la consola.'
+            : 'Lector QR activo. Acerca una credencial SafeSite y mantenla estable.';
     const nombres = {'Person':'Personas','helmet':'Cascos','no_helmet':'SIN CASCO',
       'gloves':'Guantes','no_gloves':'SIN GUANTES','vest':'Chalecos',
       'boots':'Botas','no_boots':'SIN BOTAS','goggles':'Gafas',
@@ -561,13 +735,30 @@ async function refrescar() {
         ? e.incidentes.map(i=>`<div class="incidente"><div class="hora">${i.t} · zona ${i.zona}</div>${i.faltas}</div>`).join('')
         : '<div class="vacio">sin incidentes todavía…</div>';
     }
-    actualizarBotonWA(e.whatsapp_activo);
+    actualizarBotonWA(e.whatsapp_activo, e.whatsapp_modo);
+    const resumen = document.getElementById('resumen-operativo');
+    resumen.replaceChildren();
+    for (const [valor, etiqueta] of [[e.asistencia.dentro, 'Personas dentro'],
+      [e.asistencia.entradas_hoy, 'Entradas hoy'], [e.incidentes.length, 'Incidentes recientes (máx. 50)']]) {
+      const bloque = document.createElement('div'); bloque.className = 'indicador';
+      const numero = document.createElement('strong'); numero.textContent = valor;
+      const texto = document.createElement('span'); texto.textContent = etiqueta;
+      bloque.append(numero, texto); resumen.appendChild(bloque);
+    }
+    const lista = document.getElementById('marcaciones-hoy');
+    lista.replaceChildren();
+    if (!e.asistencia.eventos.length) lista.textContent = 'Sin marcaciones todavía.';
+    for (const evento of e.asistencia.eventos) {
+      const fila = document.createElement('div'); fila.className = 'incidente';
+      fila.textContent = `${evento.hora} · ${evento.nombre} · ${evento.tipo}`;
+      lista.appendChild(fila);
+    }
     document.getElementById('faltas-badge').textContent =
       e.faltas_actuales.length
         ? '⚠️ faltas actuales: ' + e.faltas_actuales.map(f=>f.clase).join(', ')
         : '';
     document.getElementById('estado').innerHTML =
-      `<span class="punto"></span>procesando a ${e.fps} FPS · latencia ${e.latencia_ms} ms/frame · ${e.frames} frames`;
+      `<span class="punto"></span>procesando a ${e.fps} FPS · latencia ${e.latencia_ms} ms/frame`;
     refrescarBadge();
     refrescarJornadaAlertas(e.alertas_jornada || []);
   } catch (err) {
@@ -627,6 +818,33 @@ async function forzarSalida(badgeId) {
 
 setInterval(refrescar, 1500); refrescar();
 </script></div></body></html>"""
+
+
+def credencial_registrada(badge, registro):
+    """Comprueba la credencial contra la nómina, no la identidad del portador."""
+    empleado = registro.empleado_por_badge(badge.badge_id)
+    return bool(empleado and badge.id_empleado
+                and empleado.get("id_empleado") == badge.id_empleado)
+
+
+def fusionar_epp_escena(anterior, observado):
+    """Conserva la última evidencia por clase, sin adjudicarla a una persona."""
+    resultado = dict(anterior or {})
+    resultado.update({clave: valor for clave, valor in observado.items()
+                      if valor is not None})
+    return resultado
+
+
+class FiltroConsultasPeriodicas(logging.Filter):
+    """Oculta solo consultas periódicas exitosas; conserva errores HTTP."""
+
+    def filter(self, record):
+        mensaje = record.getMessage()
+        consulta = (any(f'"GET {ruta} HTTP/1.1" 200' in mensaje
+                        for ruta in ("/estado", "/badge/estado"))
+                    or ('"GET /badge/resumen/' in mensaje
+                        and ' HTTP/1.1" 200' in mensaje))
+        return not consulta
 
 
 class ActuadorWhatsAppAsync(ActuadorWhatsApp):
@@ -717,11 +935,14 @@ class PanelSafeSite:
         self._badge_en_proceso = None   # badge_id que esta siendo procesado ahora
         # ---------- lector de badges QR (hilo separado para >=30 FPS) ----------
         self.lector_qr = LectorBadgeQR(cooldown_segundos=2.0,
-                                       detectar_cada_n_frames=10)
+                                       detectar_cada_n_frames=5)
         self.lector_qr.iniciar()  # hilo separado: no bloquea el video
         self.ultima_lectura = None   # LecturaBadge más reciente
         self.badges_activos = {}     # badge_id -> {"datos": dict, "ultima_deteccion": float}
         self._presentaciones_qr = ControlPresentacionQR()
+        self._qr_visibles = {}
+        self._resultado_qr = {}
+        self._ultima_observacion_qr = 0.0
         # Las cards de badge se mantienen visibles hasta que el trabajador
         # marque salida (no expiran por tiempo).
 
@@ -742,14 +963,27 @@ class PanelSafeSite:
                     time.sleep(0.01)
                     continue
 
-                print(f"🔄 [bucle] inicio iteración", flush=True)
-
                 # ---------- lectura de badge QR (hilo separado, no bloquea) ----------
                 self.lector_qr.encolar_frame(frame)
                 lecturas = self.lector_qr.obtener_lecturas()
                 for observacion in self.lector_qr.obtener_observaciones():
-                    for badge in self._presentaciones_qr.observar(observacion):
+                    nuevos = self._presentaciones_qr.observar(observacion)
+                    with self.lock:
+                        self._ultima_observacion_qr = time.time()
+                        for badge in nuevos:
+                            self._resultado_qr.pop(badge.badge_id, None)
+                            if badge.badge_id in self.badges_activos:
+                                self.badges_activos[badge.badge_id]["datos"]["epp"] = None
+                        self._qr_visibles.update(observacion)
+                        # La misma tolerancia que evita rearmados por parpadeo.
+                        self._qr_visibles = {
+                            bid: badge for bid, badge in self._qr_visibles.items()
+                            if bid in self._presentaciones_qr._ausencias}
+                    for badge in nuevos:
                         if badge.estado_badge != "activo":
+                            with self.lock:
+                                self._resultado_qr[badge.badge_id] = {
+                                    "ok": False, "detalle": "Credencial bloqueada"}
                             continue
                         try:
                             bid_qr = badge.badge_id
@@ -757,10 +991,19 @@ class PanelSafeSite:
                                 resultado = registro_asistencia.marcar_salida(bid_qr)
                             else:
                                 resultado = registro_asistencia.marcar_entrada(bid_qr)
+                            with self.lock:
+                                self._resultado_qr[bid_qr] = {
+                                    "ok": bool(resultado.get("ok")),
+                                    "tipo": resultado.get("tipo"),
+                                    "hora": time.strftime("%H:%M:%S"),
+                                    "detalle": resultado.get("motivo", "Marcación no registrada"),
+                                }
                             print(f"🚪 [QR] {bid_qr}: {resultado}", flush=True)
                         except Exception as e:
+                            with self.lock:
+                                self._resultado_qr[badge.badge_id] = {
+                                    "ok": False, "detalle": "Error al registrar marcación"}
                             print(f"❌ [QR] error marcando {badge.badge_id}: {e}", flush=True)
-                print(f"📡 [bucle] lecturas QR obtenidas: {len(lecturas)}", flush=True)
 
                 ahora_ts = time.time()
 
@@ -799,11 +1042,9 @@ class PanelSafeSite:
                     else:
                         self.estado_camara = config.ESTADO_ESCANEANDO_EPP
                         self.estado_camara_mensaje = "Escaneando EPP apropiado…"
-                        print(f"🔍 [bucle] estado → ESCANEANDO_EPP para {bid}", flush=True)
 
                 if hay_badge_activo:
                     try:
-                        print(f"⚙️ [bucle] llamando a procesar_frame…", flush=True)
                         incidentes, filtradas = self.agente.procesar_frame(
                             frame, zona=self.zona, t_stamp=time.time())
                         anotado = self.agente.percepcion.anotar(frame, filtradas)
@@ -823,14 +1064,12 @@ class PanelSafeSite:
                     anotado = frame.copy()
                     self._conteos = {}
                     self._faltas = []
-                print(f"✅ [bucle] procesar_frame completado, incidentes={len(incidentes)}, filtradas={len(filtradas)}", flush=True)
 
                 # ---------- recuadro del QR (persiste mientras haya lectura reciente) ----------
                 lectura_dibujar = lecturas[0] if lecturas else self.ultima_lectura
                 if lectura_dibujar and lectura_dibujar.caja \
                         and lectura_dibujar.badge \
                         and (ahora_ts - lectura_dibujar.badge.timestamp) < 3.0:
-                    print(f"📐 [bucle] dibujando recuadro QR", flush=True)
                     x1, y1, x2, y2 = [int(v) for v in lectura_dibujar.caja]
                     es_valido = (lectura_dibujar.badge is not None
                                  and lectura_dibujar.badge.valido)
@@ -842,7 +1081,7 @@ class PanelSafeSite:
 
                 with self.lock:
                     self.ultimo_frame = anotado
-                    print(f"🖼️ [bucle] frame anotado guardado en ultimo_frame", flush=True)
+                    self._ultimas_filtradas = filtradas
 
                     # ---------- gestionar badge activo ----------
                     if hay_badge_activo and lectura and lectura.badge:
@@ -850,8 +1089,12 @@ class PanelSafeSite:
 
                         # Construir datos del badge para el frontend
                         if lectura.badge.valido:
-                            epp = self._estado_epp(filtradas) \
-                                if lectura.badge.estado_badge == "activo" else None
+                            anterior = self.badges_activos.get(bid, {}).get("datos", {}).get("epp") or {}
+                            epp = dict(anterior)
+                            if len(self._qr_visibles) == 1 and bid in self._qr_visibles:
+                                # Es evidencia de la escena, no asociación persona-EPP.
+                                epp = fusionar_epp_escena(
+                                    anterior, self._estado_epp(filtradas))
                             datos = {
                                 "badge_id": lectura.badge.badge_id,
                                 "id_empleado": lectura.badge.id_empleado,
@@ -881,7 +1124,6 @@ class PanelSafeSite:
                             "datos": datos,
                             "ultima_deteccion": ahora_ts,
                         }
-                        print(f"💾 [bucle] badge guardado en badges_activos: {bid}", flush=True)
 
                 self.frames += 1
                 ahora = time.time()
@@ -896,7 +1138,6 @@ class PanelSafeSite:
                         "faltas": f"<b>{inc.clase}</b> (conf {inc.conf_media:.0%}, "
                                   f"{inc.frames_consecutivos} frames)",
                     })
-                print(f"🏁 [bucle] fin de iteración, fps={self.fps}", flush=True)
             except Exception as e:
                 print(f"❌ error en bucle de captura: {e}", flush=True)
                 time.sleep(0.1)
@@ -1016,6 +1257,19 @@ class PanelSafeSite:
             conteos = dict(getattr(self, "_conteos", {}))
             faltas = [{"clase": d.nombre, "conf": round(d.conf, 2)}
                       for d in getattr(self, "_faltas", [])]
+            qr_visible = None
+            if self._qr_visibles and time.time() - self._ultima_observacion_qr < 3:
+                badge = next(iter(self._qr_visibles.values()))
+                qr_visible = {
+                    "nombre": badge.nombre, "puesto": badge.puesto,
+                    "qr_imagen": badge.qr_imagen,
+                    "registrado": credencial_registrada(badge, registro_asistencia),
+                    "marcacion": self._resultado_qr.get(badge.badge_id, {
+                        "ok": False, "detalle": "Marcación pendiente"}),
+                    "epp": self._estado_epp(
+                        [d for d in getattr(self, "_ultimas_filtradas", [])])
+                        if len(self._qr_visibles) == 1 else {},
+                }
             # Solo badges detectados (cards dinámicas - aparecen al escanear QR)
             badges_lista = []
             for bid, d in self.badges_activos.items():
@@ -1025,6 +1279,10 @@ class PanelSafeSite:
                 datos["detectado_recientemente"] = (ahora_ts - d["ultima_deteccion"]) < 8.0
                 datos["tiempo_deteccion"] = d["ultima_deteccion"]
                 badges_lista.append(datos)
+        diagnostico_qr = self.lector_qr.diagnostico()
+        ahora = time.time()
+        diagnostico_qr["invalido_reciente"] = ahora - diagnostico_qr["ultimo_invalido"] < 5
+        diagnostico_qr["analisis_atrasado"] = ahora - diagnostico_qr["ultimo_analisis"] > 10
         # Alertas de jornada sin salida
         alertas_jornada = registro_asistencia.obtener_jornadas_sin_salida()
         return {
@@ -1042,6 +1300,9 @@ class PanelSafeSite:
             "faltas_actuales": faltas,
             "badges": badges_lista,
             "badge": badges_lista[0] if badges_lista else None,
+            "qr_visible": qr_visible,
+            "lector_qr": diagnostico_qr,
+            "asistencia": registro_asistencia.resumen_panel(),
             "alertas_jornada": alertas_jornada,
             # ---------- maquina de estados de la camara ----------
             "estado_camara": self.estado_camara,
@@ -1061,7 +1322,10 @@ class PanelSafeSite:
                     datos["detectado_recientemente"] = (ahora_ts - d["ultima_deteccion"]) < 8.0
                     datos["tiempo_deteccion"] = d["ultima_deteccion"]
                     badges_lista.append(datos)
-            print(f"📡 [estado] badge_estado devolviendo {len(badges_lista)} badges: {[b.get('badge_id') for b in badges_lista]}", flush=True)
+            for datos in badges_lista:
+                empleado = registro_asistencia.empleado_por_badge(datos["badge_id"])
+                datos["dentro"] = (registro_asistencia.esta_dentro(datos["badge_id"])
+                                   if empleado else None)
             return badges_lista
         except Exception as e:
             print(f"❌ [estado] error en badge_estado: {e}", flush=True)
@@ -1110,6 +1374,7 @@ def main():
                           usar_whatsapp=args.con_whatsapp,
                           perfil=args.perfil)
     app = Flask(__name__)
+    logging.getLogger("werkzeug").addFilter(FiltroConsultasPeriodicas())
 
     @app.route("/")
     def indice():
@@ -1130,6 +1395,13 @@ def main():
     @app.route("/estado")
     def estado():
         return jsonify(panel.estado())
+
+    @app.route("/laboratorio/k", methods=["POST"])
+    def laboratorio_k():
+        try:
+            return jsonify(comparar_k((request.get_json(silent=True) or {}).get("k")))
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
 
     @app.route("/whatsapp/toggle", methods=["POST"])
     def whatsapp_toggle():

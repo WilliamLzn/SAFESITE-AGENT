@@ -1307,3 +1307,37 @@ $env:HF_TOKEN = "hf_xxx"   # token de https://huggingface.co/settings/tokens
 - Cambios en `src/safesite/badge_reader.py` y `src/safesite/panel.py`; pruebas aisladas en `tests/test_presentacion_qr.py`. No se modificaron datos de asistencia ni reglas de cálculo.
 - Verificación: `.venv\Scripts\python.exe -m pytest tests -q` → 24 pruebas aprobadas; `.venv\Scripts\python.exe -m py_compile src\safesite\panel.py src\safesite\badge_reader.py` → sin errores. Pruebas deterministas, sin muestreo ni entrenamiento; no requieren semilla. Falta validar con webcam real y sus condiciones de lectura.
 
+## E82 — Panel separado y laboratorio temporal (25-nov-2026)
+
+- Punto de restauración previo: commit `7d201f3`.
+- Cámara, dashboard y laboratorio separados; tarjeta QR vinculada a la visibilidad y al resultado de marcación. El EPP se presenta como evidencia de escena, no como atribución individual.
+- El laboratorio compara `K` con la implementación real de razonamiento usando dos fotogramas sintéticos, sin tocar la configuración global, asistencia ni actuadores.
+- Verificación: `.venv\Scripts\python.exe -m pytest -q` → 33 pruebas aprobadas; `.venv\Scripts\python.exe -m compileall -q src/safesite` → sin errores. Sin muestreo ni entrenamiento; no requiere semilla.
+- Entorno: Python 3.14.6, OpenCV 5.0.0, Flask 3.1.3, pytest 9.1.1. Pendiente: validación con cámara y QR físicos; no se realizaron marcaciones ni envíos reales durante esta verificación.
+
+## E83 — Ajuste de cámara y diagnóstico QR (26-nov-2026)
+
+- Se limita el tamaño del video a la ventana y se eliminan mensajes repetitivos por fotograma y consultas HTTP periódicas exitosas; se mantienen errores y eventos relevantes.
+- El muestreo del lector se aplica al recibir fotogramas y se conserva el más reciente, evitando analizar una cola atrasada. El panel informa si el lector está activo, atrasado o si se lee un QR con formato ajeno.
+- Verificación: `.venv\Scripts\python.exe -m pytest -q` → 37 pruebas aprobadas; `.venv\Scripts\python.exe -m compileall -q src/safesite` → sin errores. Se probó el hilo con un QR sintético, sin cámara ni registros reales; sin muestreo aleatorio ni entrenamiento, no requiere semilla. Entorno: Python 3.14.6, OpenCV 5.0.0, Flask 3.1.3, pytest 9.1.1.
+- Pendiente confirmar con la webcam y la credencial física del usuario; una imagen sintética no reproduce reflejos, enfoque ni distancia.
+
+## E84 — Lectura QR a mayor distancia (26-nov-2026)
+
+- Se incorporó `zxing-cpp` 3.2.0 como decodificador principal; OpenCV permanece como respaldo. Dependencia registrada en `requirements.txt`.
+- En una prueba exploratoria sin cámara, la imagen de una credencial del proyecto se redujo y se aplicó desenfoque gaussiano; OpenCV no la decodificó a anchos de tarjeta de 200, 150 y 120 px, mientras ZXing sí lo hizo en esos tres casos. No representa una medición de distancia física ni garantiza el resultado en webcam.
+- Verificación reproducible: `.venv\Scripts\python.exe -m pytest -q`; incluye QR sintético reducido, coordenadas y respaldo OpenCV. Sin aleatoriedad ni entrenamiento; no requiere semilla.
+
+## E85 — Claridad del panel y diagnóstico de interfaz (26-nov-2026)
+
+- Se corrige la actualización del resumen de asistencia y se retira el contador de frames inexistente. El dashboard usa columnas e indicadores compactos y muestra correctamente si WhatsApp está deshabilitado.
+- La tarjeta QR distingue visualmente detección, posible falta y ausencia de evidencia; comprueba si badge e ID de empleado coinciden con el registro, sin afirmar que el portador ha sido verificado ni atribuirle el EPP de la escena.
+- Se amplía la explicación del laboratorio K, su escenario sintético y su aislamiento respecto al agente real. No se modificaron umbrales ni pesos del modelo: las falsas detecciones observadas requieren validación y calibración.
+- Verificación: `.venv\Scripts\python.exe -m pytest -q` → 40 pruebas aprobadas; `node --check` sobre el JavaScript extraído de `PAGINA` → sin errores de sintaxis. Sin entrenamiento, muestreo ni envíos reales; no requiere semilla. Pendiente revisión visual y prueba con webcam.
+
+## E86 — Evidencia de EPP y credenciales de prueba (26-nov-2026)
+
+- Las tarjetas conservan la última evidencia por clase observada en la escena durante el escaneo de un único QR, sin atribución individual; se resaltan entrada o salida según el estado de asistencia.
+- Se generó una hoja A4 de prueba para `BDG-007` activa y `BDG-008` bloqueada: `.venv\Scripts\python.exe scripts\generar_prueba_marco_qr.py --reemplazar`. El QR conserva zona blanca y módulos negros; el marco oscuro queda fuera.
+- Verificación: `.venv\Scripts\python.exe -m pytest -q` → 42 pruebas aprobadas; lectura digital de la hoja con `zxing-cpp` 3.2.0 → 2 QR con los IDs y estados esperados. Sin muestreo aleatorio ni entrenamiento; no requiere semilla. Pendiente validar impresión, webcam y posibles falsas detecciones.
+
