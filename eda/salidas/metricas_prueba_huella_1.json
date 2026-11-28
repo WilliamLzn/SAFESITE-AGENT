@@ -1,0 +1,127 @@
+{
+  "run": "prueba_huella_1",
+  "best_checkpoint": "C:\\Users\\Lenovo\\Documents\\IA\\SAFESITE-AGENT\\runs\\safesite\\prueba_huella_1\\weights\\best.pt",
+  "config": {
+    "epochs": 1,
+    "batch": 8,
+    "imgsz": 640,
+    "name": "prueba_huella_1",
+    "model": "yolov8n.pt",
+    "patience": 20,
+    "device": "0",
+    "workers": 0,
+    "data": "C:\\Users\\Lenovo\\Documents\\IA\\SAFESITE-AGENT\\dataset_v2\\dataset.yaml",
+    "hsv_v": 0.4,
+    "medir_huella": true,
+    "huella_pais": "COL",
+    "huella_factor": 186.81,
+    "huella_fuente": "Ember 2025 via Our World in Data y CodeCarbon, Colombia",
+    "huella_tarifa": null,
+    "huella_moneda": null,
+    "huella_directorio": "runs/huella"
+  },
+  "val": {
+    "mAP50": 0.2624,
+    "mAP50-95": 0.1216,
+    "precision": 0.7066,
+    "recall": 0.2583,
+    "por_clase": {
+      "helmet": {
+        "AP50": 0.664,
+        "AP50-95": 0.3057
+      },
+      "gloves": {
+        "AP50": 0.4152,
+        "AP50-95": 0.1904
+      },
+      "vest": {
+        "AP50": 0.4144,
+        "AP50-95": 0.1729
+      },
+      "boots": {
+        "AP50": 0.503,
+        "AP50-95": 0.3063
+      },
+      "goggles": {
+        "AP50": 0.2422,
+        "AP50-95": 0.0989
+      },
+      "none": {
+        "AP50": 0.0023,
+        "AP50-95": 0.0011
+      },
+      "Person": {
+        "AP50": 0.6374,
+        "AP50-95": 0.2581
+      },
+      "no_helmet": {
+        "AP50": 0.0078,
+        "AP50-95": 0.0038
+      },
+      "no_goggle": {
+        "AP50": 0.0,
+        "AP50-95": 0.0
+      },
+      "no_gloves": {
+        "AP50": 0.0004,
+        "AP50-95": 0.0001
+      },
+      "no_boots": {
+        "AP50": 0.0,
+        "AP50-95": 0.0
+      }
+    }
+  },
+  "test": {
+    "mAP50": 0.2797,
+    "mAP50-95": 0.1292,
+    "precision": 0.7101,
+    "recall": 0.2625,
+    "por_clase": {
+      "helmet": {
+        "AP50": 0.7244,
+        "AP50-95": 0.3498
+      },
+      "gloves": {
+        "AP50": 0.4546,
+        "AP50-95": 0.2174
+      },
+      "vest": {
+        "AP50": 0.4655,
+        "AP50-95": 0.2388
+      },
+      "boots": {
+        "AP50": 0.4417,
+        "AP50-95": 0.241
+      },
+      "goggles": {
+        "AP50": 0.3019,
+        "AP50-95": 0.1212
+      },
+      "none": {
+        "AP50": 0.0115,
+        "AP50-95": 0.0035
+      },
+      "Person": {
+        "AP50": 0.6719,
+        "AP50-95": 0.2486
+      },
+      "no_helmet": {
+        "AP50": 0.0,
+        "AP50-95": 0.0
+      },
+      "no_goggle": {
+        "AP50": 0.0029,
+        "AP50-95": 0.0009
+      },
+      "no_gloves": {
+        "AP50": 0.0022,
+        "AP50-95": 0.0002
+      },
+      "no_boots": {
+        "AP50": 0.0,
+        "AP50-95": 0.0
+      }
+    }
+  }
+}

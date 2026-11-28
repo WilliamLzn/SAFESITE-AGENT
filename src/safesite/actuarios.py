@@ -219,36 +219,41 @@ class ActuadorWhatsApp(ActuadorBase):
                 f"{zona}:\n{lista}")
 
     @staticmethod
-    def _caption(incidente):
+    def _caption(incidente, incluir_foto=True):
         """Mensaje natural (no técnico) que acompaña la foto (alerta individual)."""
-        from datetime import datetime
-        descripcion = ActuadorWhatsApp.DESCRIPCION_NATURAL.get(
-            incidente.clase_id, f"un incumplimiento de EPP ({incidente.clase})")
-        hora = datetime.fromtimestamp(
-            incidente.t_confirmacion).strftime("%I:%M %p").lstrip("0")
-        return (
-            f"🚨 Alerta SafeSite — {hora}\n\n"
-            f"Detectamos {descripcion} en la zona {incidente.zona}.\n\n"
-            f"📸 Te adjuntamos la foto del momento.\n\n"
-            f"_Responde_ **INFO** _si quieres ver el detalle técnico._"
-        )
+        return ActuadorWhatsApp._caption_lote([incidente], incluir_foto=incluir_foto)
 
     @staticmethod
-    def _caption_lote(incidentes):
+    def _caption_lote(incidentes, incluir_foto=True):
         """Mensaje natural consolidado: todas las faltas en un solo caption."""
         from datetime import datetime
-        hora = datetime.fromtimestamp(
-            incidentes[0].t_confirmacion).strftime("%I:%M %p").lstrip("0")
+        primero = incidentes[0]
+        hora = datetime.fromtimestamp(primero.t_confirmacion).strftime("%I:%M %p").lstrip("0")
+        manual = primero.origen_ultimo_frame == "manual"
+        grupos = {}
+        for inc in incidentes:
+            grupos.setdefault(getattr(inc, "credencial", None), []).append(
+                config.NOMBRES_ES.get(inc.clase_id, inc.clase))
+        detalle = []
+        for credencial, faltas in grupos.items():
+            if credencial:
+                identificador = " · ".join(x for x in (
+                    credencial.nombre, credencial.id_empleado, credencial.badge_id) if x)
+                detalle.append(f"Credencial observada: {identificador}\n"
+                               f"EPP: {', '.join(faltas)}\n"
+                               "Confirma manualmente la identidad de quien porta la credencial.")
+            else:
+                detalle.append(f"EPP: {', '.join(faltas)}\nSin credencial asociada a estas faltas.")
+        foto = "📸 Foto del momento.\n\n" if incluir_foto else ""
         return (
-            f"🚨 Alerta SafeSite — {hora}\n\n"
-            f"{ActuadorWhatsApp._resumen_lote(incidentes)}\n\n"
-            f"📸 Te adjuntamos la foto del momento.\n\n"
-            f"_Responde_ **INFO** _si quieres ver el detalle técnico._"
+            f"🚨 {'Revisión manual' if manual else 'Alerta'} SafeSite — {hora}\n"
+            f"Zona: {primero.zona}\n\n" + "\n\n".join(detalle) + "\n\n"
+            f"{foto}Responde *INFO* para ver el último incidente registrado."
         )
 
     def alertar(self, incidente, frame_anotado=None, ruta_frame=None,
                 forzar=False):
-        caption = self._caption(incidente)
+        caption = self._caption(incidente, incluir_foto=frame_anotado is not None)
         permitido, motivo = self._permite_envio(forzar)
         if not permitido:
             self.alertas_suprimidas += 1
@@ -282,7 +287,7 @@ class ActuadorWhatsApp(ActuadorBase):
 
         # 2) fallback: texto puro (la alerta nunca se pierde)
         try:
-            wamid = self.enviar_texto(caption)
+            wamid = self.enviar_texto(self._caption(incidente, incluir_foto=False))
             self._registrar_envio()
             print(f"📲 WhatsApp[ENVIO-REAL] texto enviado "
                   f"(wamid {wamid[:18]}...)")
@@ -298,7 +303,7 @@ class ActuadorWhatsApp(ActuadorBase):
 
         E32: respeta los limites anti-spam GLOBALES del canal salvo
         `forzar=True` (envio manual explicito del supervisor)."""
-        caption = self._caption_lote(incidentes)
+        caption = self._caption_lote(incidentes, incluir_foto=frame_anotado is not None)
         permitido, motivo = self._permite_envio(forzar)
         if not permitido:
             self.alertas_suprimidas += 1
@@ -331,7 +336,7 @@ class ActuadorWhatsApp(ActuadorBase):
                       f"degradando a texto puro")
 
         try:
-            wamid = self.enviar_texto(caption)
+            wamid = self.enviar_texto(self._caption_lote(incidentes, incluir_foto=False))
             self._registrar_envio()
             print(f"📲 WhatsApp[ENVIO-REAL] lote {len(incidentes)} faltas, "
                   f"texto enviado (wamid {wamid[:18]}...)")

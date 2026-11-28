@@ -1,0 +1,259 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-nodecimaldot]{babel}
+\usepackage{mathptmx}
+\usepackage[top=1.65cm,bottom=1.55cm,left=1.8cm,right=1.8cm]{geometry}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{ragged2e}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc}
+\usepackage{titlesec}
+\usepackage{xcolor}
+\usepackage{enumitem}
+
+\newcolumntype{Y}{>{\RaggedRight\arraybackslash}X}
+\newcolumntype{P}[1]{>{\RaggedRight\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\safesite}{\textsc{Safesite V2}}
+
+\titleformat{\section}{\normalsize\bfseries}{\thesection.}{0.4em}{}
+\titleformat{\subsection}{\small\bfseries}{\thesubsection.}{0.35em}{}
+\titleformat{\subsubsection}{\small\itshape}{\thesubsubsection.}{0.35em}{}
+\titlespacing*{\section}{0pt}{7pt}{3pt}
+\titlespacing*{\subsection}{0pt}{4pt}{2pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlist{nosep,leftmargin=*}
+\hypersetup{hidelinks}
+\pagestyle{plain}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+\vspace*{1.2cm}
+{\Large\bfseries UNIVERSIDAD TECNOLÓGICA DE BOLÍVAR\par}
+\vspace{0.15cm}
+{\normalsize Escuela de Transformación Digital\par}
+\vspace{1.8cm}
+{\LARGE\bfseries Informe técnico final\par}
+\vspace{0.45cm}
+{\Large\bfseries SAFESITE V2:\\
+Agente con herramientas para nómina LIVE y verificación de EPP\par}
+\vspace{1.5cm}
+{\large William David Lozano Julio -- T00078475\\
+Cristian Matteo Benítez Montes -- T00078658\par}
+\vspace{1.2cm}
+{\normalsize Revisado por\\
+Prof. Edwin Alexander Puertas Del Castillo\par}
+\vfill
+{\large Curso de Inteligencia Artificial\\
+Escuela de Transformación Digital\\
+Noviembre de 2026\par}
+\end{titlepage}
+
+\section*{Resumen}
+Este informe presenta \safesite, una evolución del sistema SAFESITE original de detección de incumplimientos de Equipo de Protección Personal (EPP) hacia un gestor y verificador de nómina LIVE para obras de construcción. La propuesta articula dos agentes secuenciales. El Agente 1, de Nómina e Identificación, pertenece principalmente a la Ruta E de agente con herramientas: valida un badge o código QR, consulta empleados y turnos, registra entrada y salida, verifica puntualidad y calcula horas mediante reglas deterministas. El Agente 2, de Verificación de EPP, utiliza YOLOv8s como apoyo de la Ruta F de visión por computador, con confirmación temporal de tres frames. Se documentan el PEAS actualizado de ambos agentes, los datos, la arquitectura, la aplicación de CRISP-ML(Q), la línea base, las medidas de desempeño y los resultados verificables del módulo EPP. La evidencia disponible demuestra que el agente de EPP cumple los cuatro umbrales pre-registrados en su suite formal: recall de incidente de 0.964 en validación y 0.962 en prueba, falsas alarmas de 0.035 y 0.026, tiempo de notificación de 2.99 segundos y cero duplicados dentro del cooldown. La integración completa de nómina V2 se presenta con su diseño, interfaces y protocolo de evaluación, diferenciando claramente las funcionalidades implementadas de las que aún requieren validación experimental.
+
+\textbf{Palabras clave:} agentes con herramientas, visión por computador, EPP, nómina LIVE, YOLOv8, CRISP-ML(Q), seguridad en construcción.
+
+\section{Introducción}
+En una obra de construcción, el supervisor de seguridad y salud en el trabajo (HSE) debe atender simultáneamente el control de acceso, la asistencia, la puntualidad y el cumplimiento del EPP. Los registros manuales y los controles separados dificultan relacionar quién ingresó, qué turno tenía asignado, cuánto tiempo permaneció en la obra y si presentó un incidente de seguridad. El problema no consiste únicamente en detectar un casco ausente: también requiere convertir una percepción de entrada en un registro auditable y útil para la operación.
+
+SAFESITE se desarrolló inicialmente como un agente de percepción y alerta de EPP. Su versión V2 amplía el alcance mediante dos agentes secuenciales. La primera decisión corresponde a Nómina e Identificación: el sistema debe saber quién se presenta y si existe en el registro de la empresa. Solo después se ejecuta la verificación visual del EPP requerido para su puesto. El orden evita aplicar una validación de cumplimiento a una identidad no asociada con la nómina y permite separar los datos tabulares de los frames de cámara.
+
+La pregunta que guía el proyecto es: \emph{¿puede una arquitectura secuencial de agente con herramientas y visión por computador apoyar de forma reproducible el control de asistencia y el registro de incidentes de EPP en una obra, manteniendo métricas verificables y restricciones de privacidad?} La respuesta se aborda mediante CRISP-ML(Q), métricas pre-registradas, datos sintéticos para nómina y evidencia experimental del módulo visual.
+
+\section{Problema, usuario y alcance}
+El usuario principal es el supervisor HSE o encargado de obra. Recibe alertas, revisa la evidencia visual y consulta resúmenes de entradas, ausencias e incidentes. El sistema no reemplaza la revisión humana ni debe producir por sí solo descuentos salariales o sanciones.
+
+El alcance de \safesite{} comprende: identificación por badge/QR o selección manual; consulta de empleado, puesto y turno; marcaje de entrada y salida; clasificación de puntualidad; cálculo determinista de horas; verificación del EPP requerido; registro de incidentes; generación de reportes agregados en PDF; y notificación resumida por WhatsApp. El reconocimiento facial queda fuera del alcance por privacidad, ausencia de dataset autorizado y condiciones variables de una obra.
+
+La versión anterior ya cuenta con un módulo EPP operativo: YOLOv8s, confirmación $K=3$, memoria de cooldown, panel Flask con video MJPEG y alertas mediante WhatsApp Cloud API. La parte nueva de nómina se diseña para conectarse a ese módulo. En este informe, los resultados cuantitativos se etiquetan como \textbf{implementados y validados} cuando provienen de la suite disponible; los componentes de nómina se etiquetan como \textbf{diseñados o pendientes de validación} cuando no existe todavía una corrida formal documentada.
+
+\section{Formulación PEAS de los agentes}
+La arquitectura se formula como dos agentes cooperantes, con responsabilidades, sensores, actuadores y criterios de desempeño propios.
+
+\subsection{Agente 1: Nómina e Identificación}
+\begin{itemize}
+    \item \textbf{Performance:} tasa de éxito por tarea $\geq 0.80$; F1 del estado de asistencia $\geq 0.85$; errores de herramienta $\leq 0.05$; error absoluto de horas $\leq 1$ minuto; reportes correctos en al menos 95\% de los intervalos; respuesta inferior a 5 segundos por tarea.
+    \item \textbf{Environment:} puesto de entrada de una obra, panel web, base de datos multiempresa, lector o simulador de badge/QR, calendario de turnos, supervisor HSE y canal WhatsApp.
+    \item \textbf{Actuators:} registrar entrada y salida; cambiar el estado de asistencia; registrar un intento no autorizado; generar PDF; actualizar el panel; enviar una alerta o resumen por WhatsApp.
+    \item \textbf{Sensors:} código badge/QR, selección manual de pseudónimo, timestamp, consulta de empleado y turno, solicitud del supervisor y datos de cierre de jornada.
+\end{itemize}
+
+El agente pertenece principalmente a la Ruta E. El LLM decide qué herramienta consultar y cómo comunicar el resultado, pero no debe inventar empleados ni alterar directamente los valores calculados. La validación de identidad, el cálculo de horas, la puntualidad y las transiciones de estado se implementan como funciones deterministas y auditables.
+
+\subsection{Agente 2: Verificación de EPP}
+\begin{itemize}
+    \item \textbf{Performance:} recall de incidente $\geq 0.70$; falsas alarmas $\leq 0.10$; tiempo de notificación $<10$ segundos; cero alertas duplicadas dentro de la ventana de cooldown; estabilidad de confirmación $K=3$.
+    \item \textbf{Environment:} entrada de la obra, webcam o cámara RGB, iluminación variable, trabajador identificado por el Agente 1 y condiciones de escena parcialmente observables, dinámicas y estocásticas.
+    \item \textbf{Actuators:} registrar el incidente de falta de EPP; guardar frame de evidencia; actualizar la tarjeta del panel; enviar una alerta opcional o agregar el evento al reporte.
+    \item \textbf{Sensors:} frames RGB, marca de tiempo, identificador de zona y configuración de EPP requerido por el puesto.
+\end{itemize}
+
+El Agente 2 es el apoyo de la Ruta F. YOLOv8s produce detecciones y las reglas deterministas filtran las clases explícitas \code{no\_helmet}, \code{no\_goggle}, \code{no\_gloves} y \code{no\_boots}. La ausencia de EPP produce una observación o incidente; no bloquea por sí sola la entrada que ya fue validada por el Agente 1.
+
+\section{Datos y conocimiento}
+\subsection{Datos visuales}
+El dataset \emph{Construction-PPE} de Ultralytics contiene 1,416 imágenes y 11 clases de personas, EPP presente, clase nula y EPP ausente. La documentación oficial reporta licencia AGPL-3.0; el proyecto conserva la atribución y utiliza la copia local bajo sus condiciones \cite{ultralytics}. El análisis exploratorio verificó la integridad del formato YOLO y encontró desbalance en las clases de incumplimiento. La copia disponible contiene 1,413 imágenes porque tres URL originales del CDN expiraron. El conjunto derivado \code{dataset\_v2} conserva los splits disponibles: 1,130 imágenes de entrenamiento, 143 de validación y 140 de prueba.
+
+El EDA mostró que las clases \code{no\_*} representan una fracción minoritaria de las cajas y que la mediana del área de objeto es aproximadamente 1.85\% de la imagen. Esto justifica medir el recall de incidente a nivel de escena y no depender solamente de la exactitud global por caja. También se descartó la regla geométrica de inferir la falta de casco solo por anidamiento, porque esa relación no es estable en recortes y escenas parciales.
+
+\subsection{Datos sintéticos de nómina}
+El Agente 1 utilizará datos sintéticos generados con semilla 42. El esquema multiempresa incluye las entidades \code{empresa}, \code{puesto}, \code{turno}, \code{empleado}, \code{asistencia}, \code{incidente}, \code{periodo\_nomina}, \code{liquidacion} y \code{regla}. Se emplean pseudónimos y códigos de badge; no se almacenan nombres, rostros, cédulas ni salarios reales.
+
+Los escenarios deberán incluir badge válido, badge inexistente, credencial duplicada, entrada tardía, entrada sin salida, cambio de turno, persona no registrada, salida temprana y cierre de jornada con varias personas. La partición de evaluación debe hacerse por empleado y no por fila para evitar fuga de información entre entrenamiento y prueba.
+
+\section{Método y arquitectura}
+\subsection{Flujo secuencial}
+El flujo de \safesite{} V2 es:
+\begin{enumerate}
+    \item El trabajador presenta badge/QR o el operador selecciona un pseudónimo.
+    \item El Agente 1 consulta el empleado, su puesto y su turno.
+    \item Si no existe, registra el intento no autorizado y notifica al supervisor.
+    \item Si existe, registra la entrada y clasifica presente o tardanza.
+    \item El Agente 2 recibe el frame y el conjunto de EPP requerido por el puesto.
+    \item YOLOv8s analiza tres frames consecutivos; una falta confirmada genera incidente.
+    \item Al finalizar la jornada, el Agente 1 registra salida y calcula horas.
+    \item El sistema agrega entradas, ausencias e incidentes y genera PDF y resumen de WhatsApp.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=0.55cm, every node/.style={font=\scriptsize}, box/.style={draw, rounded corners, align=center, minimum height=0.7cm, text width=2.05cm}, arrow/.style={-{Latex[length=2mm]}, thick}]
+\node[box, fill=gray!10] (worker) {Trabajador\\badge/QR};
+\node[box, fill=blue!10, right=of worker] (a1) {Agente 1\\Nómina e identificación};
+\node[box, fill=green!10, right=of a1] (a2) {Agente 2\\YOLOv8s + EPP};
+\node[box, fill=orange!12, right=of a2] (report) {Asistencia, incidente\\y reporte};
+\draw[arrow] (worker)--(a1);
+\draw[arrow] (a1)--(a2);
+\draw[arrow] (a2)--(report);
+\node[below=0.18cm of a1, align=center, font=\tiny] {LLM + herramientas\\reglas deterministas};
+\node[below=0.18cm of a2, align=center, font=\tiny] {detección\\confirmación $K=3$};
+\end{tikzpicture}
+\caption{Arquitectura secuencial propuesta para SAFESITE V2.}
+\label{fig:arquitectura}
+\end{figure}
+
+\subsection{Herramientas del Agente 1}
+La interfaz de herramientas propuesta incluye \code{consultar\_empleado}, \code{registrar\_entrada}, \code{registrar\_salida}, \code{calcular\_horas}, \code{verificar\_puntualidad}, \code{generar\_reporte} y \code{enviar\_alerta\_whatsapp}. Cada herramienta debe validar tipos, empresa, empleado y estado antes de modificar datos. El LLM no ejecuta SQL libre ni calcula directamente liquidaciones; selecciona herramientas y redacta respuestas a partir de los resultados recibidos.
+
+\subsection{Componentes implementados y pendientes}
+El agente EPP implementa percepción, razonamiento temporal, memoria, acciones, comunicación y registro. Los módulos principales son \code{percepcion.py}, \code{razonamiento.py}, \code{memoria.py}, \code{actuarios.py}, \code{panel.py} y \code{agente.py}. El aprendizaje continuo queda como trabajo futuro. Para V2, el esquema de datos, los contratos de herramientas y el flujo están definidos; la integración ejecutable del Agente 1, la generación de nómina y la evaluación comparativa contra el prompt único deben reportarse como pendientes hasta contar con logs y corridas reproducibles.
+
+\section{Tecnologías y reproducibilidad}
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Tecnologías principales y función en el sistema}
+\begin{tabularx}{\textwidth}{P{0.22\textwidth}P{0.16\textwidth}Y}
+\toprule
+\textbf{Tecnología} & \textbf{Versión/estado} & \textbf{Uso y justificación} \\
+\midrule
+Python & 3.14.6 & Lenguaje base para integrar percepción, reglas, herramientas, pruebas y panel. \\
+YOLOv8s / Ultralytics & 8.4.176 & Percepción de EPP en tiempo real; se eligió por su velocidad y soporte de detección de objetos. \\
+PyTorch & 2.14.1+cu130 & Entrenamiento e inferencia en GPU local RTX 4050. \\
+OpenCV & 5.0.0.93 & Captura, transformación y anotación de frames. \\
+Flask + MJPEG & 3.1.3 & Panel local de video, estado y controles; suficiente para una interfaz de una página. \\
+WhatsApp Cloud API & v21.0 & Canal externo de alertas y consulta INFO; se conserva fallback de texto. \\
+LLM con herramientas & Por fijar en la corrida V2 & Agente 1: selección de herramientas y redacción; cálculos y reglas quedan fuera del LLM. \\
+PostgreSQL/SQLite & Diseño multiempresa & Persistencia de nómina, asistencia e incidentes; RLS se prevé para aislamiento por empresa. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La semilla fija es 42. Los datos crudos \code{safesite\_dataset/} y \code{construction-ppe.ndjson} se mantienen en solo lectura. El repositorio contiene dependencias, scripts de entrenamiento, suite de pruebas, logs y documentación de decisiones.
+
+\section{Línea base y evaluación}
+La línea base de la Ruta E es un LLM con prompt único y sin herramientas, evaluado en las mismas tareas de consulta, marcaje y reporte. La solución V2 es el Agente 1 con herramientas, memoria de asistencia y reglas deterministas, conectado al Agente 2. Para el módulo EPP se compara el detector sin confirmación temporal con el agente que usa $K=3$ y cooldown.
+
+\subsection{Medidas pre-registradas}
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Medidas de desempeño del sistema V2}
+\begin{tabularx}{\textwidth}{P{0.23\textwidth}Y P{0.15\textwidth}}
+\toprule
+\textbf{Medida} & \textbf{Fórmula o procedimiento} & \textbf{Umbral} \\
+\midrule
+Éxito de tarea del Agente 1 & tareas correctas / tareas intentadas; mínimo 20 casos & $\geq 0.80$ \\
+F1 de asistencia & F1 de presente, tardanza, bloqueado y ausente & $\geq 0.85$ \\
+Errores de herramientas & llamadas incorrectas o fallidas / llamadas totales & $\leq 0.05$ \\
+Error de horas & diferencia absoluta entre cálculo y valor esperado & $\leq 1$ min \\
+Recall de incidente EPP & escenas con alerta / escenas con falta & $\geq 0.70$ \\
+Falsas alarmas EPP & escenas control alertadas / escenas control & $\leq 0.10$ \\
+Tiempo de alerta & confirmación, procesamiento y envío & $<10$ s \\
+Reportes correctos & PDFs válidos / intervalos solicitados & $\geq 0.95$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Cada medida requiere al menos diez casos, con escenarios normales, límite y dos fallas esperadas. Si existe aleatoriedad se realizan cinco repeticiones y se informa media y desviación estándar. Los logs deben contener percepción, decisión, herramienta, acción y timestamp.
+
+\section{Resultados}
+\subsection{Resultados validados del Agente 2}
+La suite formal de referencia corresponde a la corrida \code{20261014\_170459}, con GPU RTX 4050, semilla 42, $K=3$, cooldown de 30 segundos y cinco repeticiones por escenario. Las cuatro medidas disponibles cumplen sus umbrales.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Resultados experimentales del módulo EPP}
+\begin{tabularx}{\textwidth}{P{0.23\textwidth}P{0.22\textwidth}Y P{0.13\textwidth}}
+\toprule
+\textbf{Medida} & \textbf{Casos} & \textbf{Resultado} & \textbf{Cumple} \\
+\midrule
+Recall de incidente & 28 val; 26 test, $\times5$ & 0.964 val; 0.962 test & Sí \\
+Falsas alarmas & 115 val; 114 test, $\times5$ & 0.035 val; 0.026 test & Sí \\
+Tiempo de notificación & 5 escenarios de alerta, $\times5$ & 2.99 s estimados; aproximadamente 2.6 s en vivo & Sí \\
+Cooldown anti-spam & S6 y S7, $\times5$ & 1 alerta dentro de ventana; 2 después de ventana & Sí \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Los fallos esperados también se comportaron según el diseño: frames inválidos quedan registrados sin detener el agente, un frame negro no genera alertas, una caída de WhatsApp conserva el incidente y degrada la alerta a texto, y un checkpoint inexistente produce un fallo controlado de arranque.
+
+El caso límite S5, correspondiente a una persona lejana, produjo cero alertas en cinco repeticiones. La causa probable es la escala del objeto: la percepción no alcanza confianza suficiente y, por tanto, la racha nunca llega a $K=3$. Se propone como trabajo futuro usar una resolución de inferencia mayor, recortes o aumento de imágenes de personas pequeñas. Este resultado no invalida el razonamiento temporal, pero delimita la cobertura del sensor visual.
+
+\subsection{Estado de validación del Agente 1 y del flujo V2}
+La documentación disponible define las métricas, escenarios, esquema y herramientas del Agente 1, pero no contiene todavía una corrida formal equivalente a la del módulo EPP. Por ello, no se atribuyen resultados numéricos de éxito de tarea, F1 de asistencia, error de horas o calidad de PDF. Estas medidas deben ejecutarse sobre los datos sintéticos y compararse con la línea base antes de afirmar que el flujo completo V2 cumple sus umbrales.
+
+\section{Análisis de errores, IA responsable y limitaciones}
+Los errores visuales principales son falsos negativos en objetos pequeños y bajo desempeño por clase en \code{no\_boots} y \code{no\_goggle}, asociados al desbalance y a la escala de las cajas. En nómina se deben vigilar la credencial duplicada, el badge de otra persona, la entrada sin salida, la selección manual errónea, una herramienta fallida y la generación de un reporte incompleto.
+
+Entre los riesgos de IA responsable se encuentran sesgo por iluminación, vestimenta y tamaño del trabajador; suplantación de badge; exfiltración de datos laborales; uso del sistema como vigilancia continua; y atribución automática de consecuencias salariales. Las mitigaciones son usar pseudónimos, separar empresas, registrar evidencia y timestamps, revisar humanamente los incidentes, limitar el alcance a entrada, salida y EPP, y no usar reconocimiento facial. Una alerta es una señal para revisión, no una prueba suficiente para sancionar o descontar.
+
+Las limitaciones actuales son la ausencia de una obra piloto prolongada, la dependencia de una webcam y un dataset estático, la cobertura incompleta de personas lejanas, la falta de validación formal del Agente 1 y la dependencia de servicios externos como WhatsApp. Además, el modelo LLM concreto, su prompt de sistema y su costo deben fijarse y documentarse antes de ejecutar la comparación de la Ruta E.
+
+\section{Diferencias entre diseño e implementación}
+La implementación del agente EPP cambió cámaras IP por webcam USB, simplificó la priorización por utilidad a un cooldown anti-spam, añadió comunicación bidireccional INFO, incorporó perfiles de umbral para evaluación y vivo, y sustituyó el razonamiento por anidamiento de cajas por clases explícitas \code{no\_*}. Estos cambios se justifican en el EDA, las pruebas de dominio y la necesidad de mantener trazabilidad.
+
+En SAFESITE V2, la principal ampliación frente al sistema base es separar la identidad y la nómina de la percepción EPP. La tabla de cambios completa se conserva en \code{Documentation/TABLA\_CAMBIOS.md}. La integración del Agente 1 debe considerarse una etapa posterior de implementación hasta que existan código, logs y resultados reproducibles.
+
+\section{Conclusiones y trabajo futuro}
+SAFESITE V2 define una arquitectura coherente con la Ruta E: un agente con herramientas para identidad, asistencia y reportes, apoyado por un agente de visión para EPP. El PEAS actualizado muestra que ambos agentes tienen ambientes, sensores, actuadores y medidas distintas, pero comparten el flujo de entrada de la obra y la necesidad de revisión humana. La evidencia existente valida el módulo EPP con holgura frente a sus cuatro umbrales pre-registrados, aunque también muestra una frontera de desempeño en personas pequeñas.
+
+El siguiente paso es completar el Agente 1 con datos sintéticos, implementar el contrato de herramientas, ejecutar al menos 20 tareas frente al prompt único, medir F1 de asistencia, error de horas, errores de herramienta y reportes, y conectar esos resultados con el flujo del Agente 2. Después deberán validarse reportes agregados, calidad de cierre de jornada, seguridad multiempresa y costo computacional. Solo tras esa corrida podrá afirmarse experimentalmente que el sistema completo V2 cumple todas las medidas propuestas.
+
+\section*{Declaración de contribuciones}
+William David Lozano Julio participó en la definición del problema de nómina LIVE, el diseño de la arquitectura secuencial, la integración conceptual del Agente 1, la elección de badge/QR y la documentación de datos y riesgos. Cristian Matteo Benítez Montes participó en la revisión del orden de los agentes, la aplicación de CRISP-ML(Q), la revisión del flujo de control y la validación de la documentación. Ambos integrantes definieron las métricas, los escenarios y los criterios de aceptación.
+
+\section*{Declaración de uso de IA generativa}
+Se utilizaron asistentes de IA para apoyar la planificación, revisión documental, organización de la arquitectura, redacción inicial y análisis de consistencia. Las propuestas se revisaron frente al código, los logs, los resultados de la suite y la documentación del repositorio. Se descartaron afirmaciones no verificables, en particular resultados de nómina que aún no cuentan con una corrida experimental. La responsabilidad final por las decisiones, los datos, las métricas y el contenido del informe corresponde al equipo.
+
+\begin{thebibliography}{9}
+\setlength{\itemsep}{1pt}
+\bibitem{russell} S. Russell y P. Norvig, \emph{Artificial Intelligence: A Modern Approach}, 4th ed. Pearson, 2020.
+\bibitem{ultralytics} Ultralytics, ``Construction-PPE Dataset,'' documentación oficial, 2026. Disponible en: \url{https://docs.ultralytics.com/datasets/detect/construction-ppe}
+\bibitem{crispml} M. Studer et al., ``Towards CRISP-ML(Q): A Machine Learning Process Model with Quality Assurance Methodology,'' arXiv, 2021.
+\bibitem{garces} N. F. Garcés Bolaños, D. G. Villota Ortega y A. C. Martínez Rondón, ``Seguridad y salud en el trabajo, mecanismo de desarrollo económico, empresas constructoras, San Juan de Pasto,'' \emph{Rev. Investigium IRE}, vol. 17, no. 1, pp. 13--49, 2026.
+\bibitem{meta} Meta, ``WhatsApp Business Platform Cloud API Documentation,'' documentación oficial, 2026. Disponible en: \url{https://developers.facebook.com/docs/whatsapp/cloud-api}
+\end{thebibliography}
+
+\end{document}

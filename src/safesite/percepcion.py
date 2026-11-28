@@ -68,8 +68,10 @@ class Percepcion:
     """Ejecuta el detector YOLO sobre fotogramas."""
 
     def __init__(self, ruta_modelo=None, device=None, conf=None, iou=0.5):
-        from ultralytics import YOLO  # import diferido (arranque mas limpio)
         self.ruta_modelo = ruta_modelo or config.RUTA_MODELO
+        if not os.path.isfile(self.ruta_modelo):
+            raise FileNotFoundError(f"No se encontró el modelo: {self.ruta_modelo}")
+        from ultralytics import YOLO  # import diferido (arranque mas limpio)
         self.device = device or config.DEVICE_DEFECTO
         self.conf = conf if conf is not None else config.UMBRAL_INCUMPLIMIENTO
         self.iou = iou
@@ -228,8 +230,8 @@ class Percepcion:
         return conservadas
 
     @staticmethod
-    def anotar(frame, detecciones, grueso=2):
-        """Dibuja las detecciones con anclaje anatomico y etiquetas legibles.
+    def anotaciones(detecciones):
+        """Prepara coordenadas y etiquetas con anclaje anatómico.
 
         - rojo = incumplimiento (`no_*`), verde = EPP correcto,
           celeste = Persona (caja mas gruesa);
@@ -240,24 +242,20 @@ class Percepcion:
         - cajas de la misma clase muy solapadas no se dibujan dos veces
           (solo presentación, ver `_deduplicar_visual`).
         """
-        anotado = frame.copy()
         detecciones = Percepcion._deduplicar_visual(detecciones)
         personas = [d for d in detecciones if d.cls_id == 6]
         cascos = [d for d in detecciones if d.cls_id in (0, 7)]
+        marcas = []
         # 1) personas primero (las cajas de EPP van encima)
         for d in personas:
-            x1, y1, x2, y2 = [int(v) for v in d.caja]
-            cv2.rectangle(anotado, (x1, y1), (x2, y2), (255, 200, 100),
-                          grueso + 1)
-            Percepcion._etiqueta_con_fondo(
-                anotado, f"Persona {d.conf:.2f}", x1, y1 - 2, (180, 120, 40))
+            marcas.append({"caja": list(map(int, d.caja)), "tipo": "persona",
+                           "etiqueta": f"Persona {d.conf:.2f}"})
         # 2) EPP e incumplimientos (la clase 5 'none' no se dibuja: no es
         #    alerta ni informa al supervisor; solo anade ruido visual)
         for d in detecciones:
             if d.cls_id in (5, 6):
                 continue
-            color = ((0, 0, 255) if d.cls_id in config.CLASES_INCUMPLIMIENTO
-                     else (0, 200, 0))
+            tipo = "falta" if d.cls_id in config.CLASES_INCUMPLIMIENTO else "epp"
             caja = d.caja
             if d.cls_id in config.CLASES_OJOS:
                 persona = Percepcion._persona_contenedora(d, personas)
@@ -265,9 +263,21 @@ class Percepcion:
                     casco = Percepcion._casco_de_persona(
                         persona, cascos, (caja[0] + caja[2]) / 2)
                     caja = Percepcion._reanclar_a_ojos(caja, persona, casco)
-            x1, y1, x2, y2 = [int(v) for v in caja]
-            cv2.rectangle(anotado, (x1, y1), (x2, y2), color, grueso)
+            marcas.append({"caja": list(map(int, caja)), "tipo": tipo,
+                           "etiqueta": f"{config.NOMBRES_ES[d.cls_id]} {d.conf:.2f}"})
+        return marcas
+
+    @staticmethod
+    def anotar(frame, detecciones, grueso=2):
+        """Dibuja la misma geometría utilizada por la vista del navegador."""
+        anotado = frame.copy()
+        colores = {"persona": (255, 200, 100), "epp": (0, 200, 0), "falta": (0, 0, 255)}
+        for marca in Percepcion.anotaciones(detecciones):
+            x1, y1, x2, y2 = marca["caja"]
+            tipo = marca["tipo"]
+            color = colores[tipo]
+            cv2.rectangle(anotado, (x1, y1), (x2, y2), color, grueso + int(tipo == "persona"))
             Percepcion._etiqueta_con_fondo(
-                anotado, f"{config.NOMBRES_ES[d.cls_id]} {d.conf:.2f}",
-                x1, y1 - 2, color)
+                anotado, marca["etiqueta"], x1, y1 - 2,
+                (180, 120, 40) if tipo == "persona" else color)
         return anotado

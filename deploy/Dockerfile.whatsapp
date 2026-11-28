@@ -1,0 +1,9 @@
+FROM us-central1-docker.pkg.dev/safesite-512105/safesite/safesite-panel-pruebas@sha256:affa548cff95271ac132c19090e1bc67db183841efbb427de7d6510d859ac66b
+
+USER root
+COPY deploy/requirements-whatsapp.txt deploy/requirements-whatsapp.txt
+RUN pip install --no-cache-dir -r deploy/requirements-whatsapp.txt
+COPY src/ src/
+USER safesite
+
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 6 --timeout 120 \"${SAFESITE_APP}()\""]
