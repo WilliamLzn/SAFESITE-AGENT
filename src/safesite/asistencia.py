@@ -28,23 +28,14 @@ DATOS_NOMINA = RAIZ / "data" / "nomina"
 DIR_ASISTENCIA = RAIZ / "runs" / "asistencia"
 ARCHIVO_MARCACIONES = DIR_ASISTENCIA / "marcaciones_v2.jsonl"
 
-# Tarifa fija por hora (convención del usuario: misma para todos)
 TARIFA_POR_HORA = 15000  # pesos COP por hora (ajustable)
 
-# Jornada laboral máxima antes de considerar "olvido de salida" (horas)
 JORNADA_MAXIMA_HORAS = 12
 
-# Umbral para considerar que un empleado se fue sin marcar salida
-# (si lleva más de esto dentro sin salida, se marca como alerta)
 UMBRAL_ALERTA_SIN_SALIDA_HORAS = 10
 
-# Tolerancia (minutos) sobre la hora de fin de turno para considerar
-# que la salida fue "mal trazada" (se fue pero no marco salida).
-# Dentro de esta ventana no se considera olvido intencional.
 TOLERANCIA_SALIDA_MIN = 30
 
-# ESCALA DE PRUEBA: 10 segundos reales = 1 hora de trabajo
-# Factor = 3600 segundos (1 hora) / 10 segundos (escala) = 360
 FACTOR_TIEMPO = 360.0  # cada segundo real = 360 segundos de trabajo (6 minutos)
 
 
@@ -75,7 +66,6 @@ class RegistroAsistencia:
         self.tarifa_por_hora = tarifa_por_hora
         self.lock = threading.Lock()
         self._datos_nomina = None
-        # _estado_actual: badge_id -> {"dentro": bool, "ultima_entrada": datetime|None}
         self._estado_actual = {}
         self.archivo_marcaciones = Path(archivo_marcaciones or ARCHIVO_MARCACIONES)
         self.archivo_marcaciones.parent.mkdir(parents=True, exist_ok=True)
@@ -85,7 +75,6 @@ class RegistroAsistencia:
             self._datos_nomina = datos_nomina
         self._recuperar_estado_desde_marcaciones()
 
-    # ---------------------------------------------------------------- nomina
 
     def _cargar_nomina(self):
         """Carga empleados, turnos y reglas desde data/nomina."""
@@ -104,7 +93,6 @@ class RegistroAsistencia:
         emp = self.empleado_por_badge(badge_id)
         return emp is not None and emp.get("estado_badge") == "activo"
 
-    # ---------------------------------------------------------------- estado
 
     def _recuperar_estado_desde_marcaciones(self):
         """Reconstruye quién está dentro leyendo el historial de marcaciones."""
@@ -154,7 +142,6 @@ class RegistroAsistencia:
                 "entradas_hoy": sum(m.get("tipo") == "entrada" for m in hoy_marcaciones),
                 "eventos": eventos}
 
-    # ---------------------------------------------------------------- marcar
 
     def marcar_entrada(self, badge_id: str) -> dict:
         """Registra una entrada. Devuelve dict con resultado."""
@@ -205,7 +192,6 @@ class RegistroAsistencia:
         with self.archivo_marcaciones.open("a", encoding="utf-8") as f:
             f.write(json.dumps(registro, ensure_ascii=False) + "\n")
 
-    # ---------------------------------------------------------------- consultas
 
     def resumen_empleado(self, badge_id: str) -> dict:
         """Estado actual, horas trabajadas y valor a pagar.
@@ -223,10 +209,8 @@ class RegistroAsistencia:
         dentro = self.esta_dentro(badge_id)
         hoy = datetime.now().strftime("%Y-%m-%d")
 
-        # cargar marcaciones del día desde el JSONL
         marcs_hoy = self._marcaciones_del_dia(badge_id, hoy)
 
-        # Calcular horas usando escala acelerada si está dentro ahora
         horas_dentro_ahora = None
         if dentro:
             estado = self._estado_actual.get(badge_id, {})
@@ -238,17 +222,13 @@ class RegistroAsistencia:
                 except Exception:
                     pass
 
-        # Horas acumuladas desde marcaciones persistidas (para horas totales del día)
         minutos = minutos_trabajados(marcs_hoy,
                                      self._datos_nomina["reglas"].get("ventana_duplicado_min", 5))
-        # Convertir minutos a horas usando escala acelerada
         horas_acumuladas = round((minutos or 0) * FACTOR_TIEMPO / 60.0, 2) if minutos else 0.0
 
-        # Usar horas_dentro_ahora si está dentro, sino las acumuladas
         horas_finales = horas_dentro_ahora if dentro else horas_acumuladas
         valor_pagar = round(horas_finales * self.tarifa_por_hora, 0) if horas_finales else 0
 
-        # Horas y valor de la semana actual
         semana = self.obtener_horas_semana(badge_id)
 
         return {
@@ -270,7 +250,6 @@ class RegistroAsistencia:
                 horas_dentro_ahora is not None
                 and horas_dentro_ahora > JORNADA_MAXIMA_HORAS
             ),
-            # ---------- acumulado semanal ----------
             "horas_semana": semana.get("horas_semana", 0.0),
             "valor_semana": semana.get("valor_semana", 0),
             "sesiones_semana": semana.get("sesiones", 0),
@@ -301,7 +280,6 @@ class RegistroAsistencia:
         salida.sort(key=lambda x: x.get("badge", ""))
         return salida
 
-    # ---------------------------------------------------------------- jornada
 
     def obtener_jornadas_sin_salida(self) -> list:
         """Detecta empleados que entraron pero no salieron y excedieron
@@ -336,7 +314,6 @@ class RegistroAsistencia:
                 })
         return alertas
 
-    # ---------------------------------------------------------------- horas semana
 
     def obtener_horas_semana(self, badge_id: str) -> dict:
         """Horas trabajadas y valor a pagar de la semana actual
@@ -356,7 +333,6 @@ class RegistroAsistencia:
         total_horas = 0.0
         sesiones = 0
 
-        # Leer todas las marcaciones del badge en el rango de la semana
         try:
             with self.archivo_marcaciones.open(encoding="utf-8") as f:
                 entradas_por_dia = {}
@@ -380,7 +356,6 @@ class RegistroAsistencia:
             return {"badge": badge_id, "existe": True, "horas_semana": 0.0,
                     "valor_semana": 0, "sesiones": 0}
 
-        # Emparejar primera entrada con última salida de cada día
         for fecha_str in sorted(set(list(entradas_por_dia.keys()) + list(salidas_por_dia.keys()))):
             ents = entradas_por_dia.get(fecha_str, [])
             sais = salidas_por_dia.get(fecha_str, [])
@@ -409,7 +384,6 @@ class RegistroAsistencia:
             "fin_semana": fin_semana.isoformat(),
         }
 
-    # ---------------------------------------------------------------- salida mal trazada
 
     def _turno_de_empleado(self, badge_id: str) -> Optional[dict]:
         """Devuelve el turno configurado del empleado, o None."""
@@ -444,10 +418,8 @@ class RegistroAsistencia:
             except Exception:
                 continue
 
-            # Horas dentro usando escala acelerada (para UI y valor)
             horas_dentro = _hora_trabajada_desde(t_entrada)
 
-            # Tiempo REAL transcurrido desde la entrada (para comparar con turno)
             segundos_reales = (ahora_real - t_entrada).total_seconds()
             horas_reales = segundos_reales / 3600.0
 
@@ -456,10 +428,8 @@ class RegistroAsistencia:
             if turno and turno.get("hora_fin"):
                 try:
                     h, m = map(int, turno["hora_fin"].split(":"))
-                    # Construir datetime de fin de turno hoy
                     hoy = ahora_real.date()
                     hora_fin_turno = datetime.combine(hoy, datetime.min.time().replace(hour=h, minute=m))
-                    # Si el turno es de tarde y ya pasó la medianoche, ajustar
                     if hora_fin_turno < t_entrada:
                         hora_fin_turno += timedelta(days=1)
                 except Exception:
@@ -469,7 +439,6 @@ class RegistroAsistencia:
             salida_mal_trazada = False
 
             if hora_fin_turno is not None:
-                # Tiempo lógico de salida: fin de turno + tolerancia
                 limite_salida = hora_fin_turno + timedelta(minutes=TOLERANCIA_SALIDA_MIN)
                 if ahora_real > limite_salida:
                     salida_mal_trazada = True
@@ -531,5 +500,4 @@ class RegistroAsistencia:
         }
 
 
-# Instancia compartida (singleton) para usar desde el panel y otros módulos.
 registro_asistencia = RegistroAsistencia()

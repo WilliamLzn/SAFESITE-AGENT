@@ -1,35 +1,25 @@
-/* SafeSite Agent — demo estática.
- *
- * Réplica fiel en JS del núcleo del agente (src/safesite/), con los
- * parámetros EXACTOS de src/safesite/config.py:
- *   - inferencia: conf 0.15, NMS IoU 0.5 por clase (igual que percepcion.py)
- *   - umbral por clase: no_* 0.15, positivas 0.35 (perfil evaluación)
- *   - confirmación K=3 frames, racha rota si la clase falta (razonamiento.py)
- *   - cooldown 30 s por (zona, clase)
- *   - dibujo: colores y re-anclaje de gafas de percepcion.py (E30/E34)
- * El modelo (best.onnx) se descarga una vez y corre EN EL NAVEGADOR.
- */
+
 "use strict";
 
-/* ---------- constantes (config.py) ---------- */
+
 const CLASES = ["helmet", "gloves", "vest", "boots", "goggles", "none",
   "Person", "no_helmet", "no_goggle", "no_gloves", "no_boots"];
 const NOMBRES_ES = { 0: "Casco", 1: "Guantes", 2: "Chaleco", 3: "Botas",
   4: "Gafas", 5: "None", 6: "Persona", 7: "SIN CASCO", 8: "SIN GAFAS",
   9: "SIN GUANTES", 10: "SIN BOTAS" };
 const ES_INCUMPLIMIENTO = c => c >= 7 && c <= 10;
-const UMBRAL_DEFECTO = 0.35;      // clases positivas
-const UMBRAL_INC = 0.15;          // clases no_*
+const UMBRAL_DEFECTO = 0.35;
+const UMBRAL_INC = 0.15;
 const K_FRAMES = 3;
 const COOLDOWN_S = 30.0;
-const IOU_NMS = 0.5;              // igual que percepcion.py
-const FRAMES_DEMO = 4;            // la demo simula un video de 4 frames a 2 fps
+const IOU_NMS = 0.5;
+const FRAMES_DEMO = 4;
 const INTERVALO_S = 0.5;
 const DESCRIPCION_NATURAL = {
   7: "un trabajador SIN CASCO", 8: "un trabajador SIN GAFAS de protección",
   9: "un trabajador SIN GUANTES", 10: "un trabajador SIN BOTAS de seguridad" };
 
-/* ---------- estado de la sesión ---------- */
+
 const ses = { verificaciones: 0, alertas: 0, framesFallidos: 0, log: [] };
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/&/g, "&").replace(/</g, "<")
@@ -45,18 +35,17 @@ function resumen() {
     `${ses.alertas} alertas, ${ses.framesFallidos} frames fallidos.`;
 }
 
-/* ---------- razonamiento (razonamiento.py) ---------- */
-const rachas = {};          // `${zona}|${cls}` -> {n, tInicio, tUltimo, ...}
-const cooldown = {};        // `${zona}|${cls}` -> t de la última alerta
-const yaConfirmadas = new Set();   // claves ya confirmadas en la racha actual
+
+const rachas = {};
+const cooldown = {};
+const yaConfirmadas = new Set();
 
 function filtrarPorClase(detecciones) {
   return detecciones.filter(d =>
     d.conf >= (ES_INCUMPLIMIENTO(d.cls) ? UMBRAL_INC : UMBRAL_DEFECTO));
 }
 
-/* Devuelve los incidentes confirmados en este frame (lógica de
-   razonamiento.py: racha que se rompe si la clase falta o tarda > 1 s). */
+
 function evaluarRazonamiento(zona, t, filtradas) {
   const presentes = new Set(filtradas.filter(d => ES_INCUMPLIMIENTO(d.cls))
     .map(d => d.cls));
@@ -86,7 +75,7 @@ function evaluarRazonamiento(zona, t, filtradas) {
   return confirmados;
 }
 
-/* cooldown de la memoria (memoria.py): ¿pasa o queda suprimido? */
+
 function permiteAlerta(incidente, t) {
   const clave = `${incidente.zona}|${incidente.claseId}`;
   if (cooldown[clave] !== undefined && t - cooldown[clave] < COOLDOWN_S)
@@ -95,7 +84,7 @@ function permiteAlerta(incidente, t) {
   return true;
 }
 
-/* ---------- mensaje de WhatsApp (actuarios.py) ---------- */
+
 function captionLote(incidentes) {
   const hora = new Date().toLocaleTimeString([], { hour: "numeric",
     minute: "2-digit" });
@@ -116,7 +105,7 @@ function captionLote(incidentes) {
     `_Responde_ **INFO** _si quieres ver el detalle técnico._`;
 }
 
-/* ---------- dibujo (percepcion.py: anotar) ---------- */
+
 function iou(a, b) {
   const ix = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0]));
   const iy = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
@@ -125,7 +114,7 @@ function iou(a, b) {
   return un > 0 ? inter / un : 0;
 }
 
-function deduplicarVisual(dets) {          // E42: solo presentación
+function deduplicarVisual(dets) {
   const conservadas = [], porClase = {};
   for (const d of [...dets].sort((a, b) => b.conf - a.conf)) {
     if (d.cls === 6) { conservadas.push(d); continue; }
@@ -151,7 +140,7 @@ function personaContenedora(det, personas) {
   return mejorFrac >= 0.3 ? mejor : null;
 }
 
-function cascoDePersona(persona, cascos, refX) {   // E30: gafas a los ojos
+function cascoDePersona(persona, cascos, refX) {
   const [px1, py1, px2, py2] = persona.caja;
   let mejor = null, mejorD = Infinity;
   for (const c of cascos) {
@@ -164,7 +153,7 @@ function cascoDePersona(persona, cascos, refX) {   // E30: gafas a los ojos
   return mejor;
 }
 
-function reanclarAOjos(caja, persona, casco) {     // E34: por régimen
+function reanclarAOjos(caja, persona, casco) {
   const [x1, y1, x2, y2] = caja;
   const h = y2 - y1, cy = (y1 + y2) / 2;
   const [py1, , , py2] = persona.caja;
@@ -173,19 +162,19 @@ function reanclarAOjos(caja, persona, casco) {     // E34: por régimen
   if (casco) {
     const ch = casco.caja[3] - casco.caja[1];
     if (casco.cls === 7) {
-      objetivo = casco.caja[1] + 0.5 * ch;          // cabeza descubierta
+      objetivo = casco.caja[1] + 0.5 * ch;
     } else {
       const borde = (casco.caja[3] - py1) / ph;
       objetivo = borde <= 0.25
-        ? (casco.caja[1] + casco.caja[3]) / 2 - 0.15 * ch   // full-body
-        : casco.caja[3] + 0.20 * h;                          // primer plano
+        ? (casco.caja[1] + casco.caja[3]) / 2 - 0.15 * ch
+        : casco.caja[3] + 0.20 * h;
     }
   } else {
     objetivo = py1 + 0.08 * ph;
   }
   objetivo = Math.min(Math.max(objetivo, py1 + 0.06 * ph), py1 + 0.45 * ph);
   objetivo = Math.max(objetivo, py1 + h / 2 + 2);
-  if (cy <= objetivo + 0.25 * h) return caja;      // zona muerta
+  if (cy <= objetivo + 0.25 * h) return caja;
   const delta = objetivo - cy;
   return [x1, y1 + delta, x2, y2 + delta];
 }
@@ -202,10 +191,10 @@ function anotar(ctx, detecciones, grueso) {
       "rgb(40,120,180)");
   }
   for (const d of dets) {
-    if (d.cls === 5 || d.cls === 6) continue;      // none no se dibuja
+    if (d.cls === 5 || d.cls === 6) continue;
     const color = ES_INCUMPLIMIENTO(d.cls) ? "rgb(255,0,0)" : "rgb(0,200,0)";
     let caja = d.caja;
-    if (d.cls === 4 || d.cls === 8) {              // gafas: re-anclaje
+    if (d.cls === 4 || d.cls === 8) {
       const per = personaContenedora(d, personas);
       if (per) {
         const casco = cascoDePersona(per, cascos, (caja[0] + caja[2]) / 2);
@@ -236,7 +225,7 @@ function etiqueta(ctx, texto, x, y, fondo) {
   ctx.fillText(texto, x + 2, yTxt - 3);
 }
 
-/* ---------- inferencia ONNX en el navegador ---------- */
+
 let sesion = null;
 let cargando = null;
 
@@ -268,7 +257,7 @@ function cargarModelo() {
   return cargando;
 }
 
-/* letterbox 640 igual que ultralytics: escala y bordes grises (114) */
+
 function letterbox(imgCanvas) {
   const L = 640, c = document.createElement("canvas");
   c.width = L; c.height = L;
@@ -288,18 +277,18 @@ async function inferir(imgCanvas) {
   const { canvas: lb, esc, dw, dh } = letterbox(imgCanvas);
   const d = lb.getContext("2d").getImageData(0, 0, 640, 640).data;
   const entrada = new Float32Array(3 * 640 * 640);
-  // HWC RGB -> CHW /255
+
   for (let i = 0, j = 0; i < d.length; i += 4, j++) {
-    entrada[j] = d[i] / 255;                       // canal R
-    entrada[640 * 640 + j] = d[i + 1] / 255;       // G
-    entrada[2 * 640 * 640 + j] = d[i + 2] / 255;   // B
+    entrada[j] = d[i] / 255;
+    entrada[640 * 640 + j] = d[i + 1] / 255;
+    entrada[2 * 640 * 640 + j] = d[i + 2] / 255;
   }
   const tensor = new ort.Tensor("float32", entrada, [1, 3, 640, 640]);
   const salida = await sesion.run({ [sesion.inputNames[0]]: tensor });
-  const out = salida[sesion.outputNames[0]].data;  // [1, 15, 8400]
+  const out = salida[sesion.outputNames[0]].data;
   const n = out.length / 15;
 
-  // YOLOv8 crudo: filas 0-3 = cx,cy,w,h (px del 640); 4-14 = scores
+
   const crudas = [];
   for (let i = 0; i < n; i++) {
     let mejor = 0, conf = -1;
@@ -316,7 +305,7 @@ async function inferir(imgCanvas) {
              (cx + w / 2 - dw) / esc, (cy + h / 2 - dh) / esc],
     });
   }
-  // NMS por clase (IoU 0.5, igual que ultralytics con agnostic=False)
+
   const finales = [];
   for (let c = 0; c < 11; c++) {
     let deCla = crudas.filter(d => d.cls === c)
@@ -330,9 +319,9 @@ async function inferir(imgCanvas) {
   return finales;
 }
 
-/* ---------- la sesión de demo (imagen o webcam) ---------- */
-let imgBase = null;        // canvas con la imagen en su tamaño original
-let gtFoto = null;         // etiqueta oficial de la foto sorteada
+
+let imgBase = null;
+let gtFoto = null;
 
 function lienzoADimension(canvasImg) {
   const c = $("lienzo");
@@ -373,7 +362,7 @@ function veredictoGT(incidentes) {
       : "❌ falsa alarma: alertó " + esc(nombres(alertadas))}</strong>.</p>`;
 }
 
-/* procesa una imagen como el video corto de 4 frames de la demo */
+
 async function procesarBurst() {
   if (!imgBase) return;
   $("btn-procesar").disabled = true;
@@ -450,7 +439,7 @@ function lineaTiempo(pasos, tInfMs) {
   return html;
 }
 
-/* ---------- entrada de imagen ---------- */
+
 $("archivo").addEventListener("change", ev => {
   const archivo = ev.target.files[0];
   if (!archivo) return;
@@ -473,7 +462,7 @@ function cargarEnLienzo(url, gt) {
   img.src = url;
 }
 
-/* ---------- sorteo de foto de test con etiqueta oficial ---------- */
+
 $("btn-foto").addEventListener("click", () => {
   const nombres = Object.keys(DATOS.etiquetasTest);
   const incidentes = nombres.filter(n =>
@@ -495,11 +484,11 @@ $("btn-foto").addEventListener("click", () => {
   log(`foto sorteada: ${nombre} (tipo ${tipo})`);
 });
 
-/* ---------- webcam en vivo (K=3 y cooldown reales) ---------- */
+
 let camStream = null, camTimer = null;
 
 $("btn-webcam").addEventListener("click", async () => {
-  if (camStream) {   // detener
+  if (camStream) {
     camStream.getTracks().forEach(t => t.stop());
     camStream = null; clearInterval(camTimer);
     $("btn-webcam").textContent = "🎥 Usar la webcam (en vivo, K=3 real)";
@@ -545,7 +534,7 @@ $("btn-webcam").addEventListener("click", async () => {
   }, 700);
 });
 
-/* ---------- fallas del sensor ---------- */
+
 $("btn-falla").addEventListener("click", async () => {
   const opcion = document.querySelector("input[name=falla]:checked").value;
   const c = $("lienzo-falla");
@@ -571,7 +560,7 @@ $("btn-falla").addEventListener("click", async () => {
   let reaccion;
   if (opcion === "negro") {
     await cargarModelo();
-    const crudas = await inferir(c);        // un frame negro ES válido
+    const crudas = await inferir(c);
     reaccion = crudas.length === 0
       ? "El frame negro es un frame válido: el agente lo mira, no encuentra nada y por eso no alerta. No cuenta como falla del sensor."
       : "El frame negro es válido; el agente no encontró faltas.";
@@ -587,7 +576,7 @@ $("btn-falla").addEventListener("click", async () => {
   log(`falla simulada (${titulo}) -> frames fallidos +${fallidos}`);
 });
 
-/* ---------- pestañas ---------- */
+
 function activarTab(id) {
   document.querySelectorAll("nav#tabs button").forEach(b =>
     b.classList.toggle("activo", b.dataset.tab === id));
@@ -601,7 +590,7 @@ document.querySelectorAll("nav#tabs button, [data-tab]").forEach(el =>
     activarTab(el.dataset.tab);
   }));
 
-/* ---------- secciones estáticas desde los datos del repo ---------- */
+
 function tablaM1M4() {
   const c = DATOS.corridaOficial;
   const m1 = c.M1_recall_incidente;
@@ -663,7 +652,7 @@ function tablaAgenteEscena() {
   return html + "</tbody></table>";
 }
 
-/* mini parser MD->HTML para la tabla oficial (encabezados y tablas) */
+
 function mdAHtml(md) {
   const lineas = md.split(/\r?\n/);
   let html = "", enTabla = false;
@@ -672,7 +661,7 @@ function mdAHtml(md) {
   for (const ln of lineas) {
     if (ln.startsWith("|")) {
       const celdas = ln.split("|").slice(1, -1);
-      if (/^\s*:?-+/.test(celdas[0] || "")) continue;    // separador
+      if (/^\s*:?-+/.test(celdas[0] || "")) continue;
       if (!enTabla) { html += "<table><tbody>"; enTabla = true; }
       html += "<tr>" + celdas.map(c => `<td>${celda(c)}</td>`).join("") + "</tr>";
       continue;
@@ -716,6 +705,6 @@ function renderEstatico() {
   }
 }
 
-/* ---------- arranque ---------- */
+
 renderEstatico();
 cargarModelo();

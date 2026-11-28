@@ -56,7 +56,6 @@ class FuenteCarpeta:
             if frame is None:
                 continue
             for _ in range(self.frames_por_escena):
-                # timestamps simulados a fps_simulado
                 yield frame, {"zona": self.zona,
                               "t_stamp": t0 + n * self.intervalo,
                               "escena_id": f"{idx:04d}",
@@ -98,7 +97,6 @@ class Percepcion:
                 ))
         return detecciones
 
-    # ---------- anclaje anatomico (E30) ----------
 
     @staticmethod
     def _persona_contenedora(deteccion, personas):
@@ -156,28 +154,18 @@ class Percepcion:
         ph = py2 - py1
         if casco is not None:
             if casco.cls_id == 7:
-                # cabeza descubierta: ojos a la mitad superior de la cabeza
                 ch = casco.caja[3] - casco.caja[1]
                 objetivo = casco.caja[1] + 0.5 * ch
             else:
                 ch = casco.caja[3] - casco.caja[1]
-                # fracción de persona donde termina el casco -> regimen
                 borde = (casco.caja[3] - py1) / ph
                 if borde <= 0.25:
-                    # full-body (MOCS: casco inflado, ojos dentro de la caja)
                     objetivo = (casco.caja[1] + casco.caja[3]) / 2 - 0.15 * ch
                 else:
-                    # primer plano (casco ajustado): ojos bajo el brim
                     objetivo = casco.caja[3] + 0.20 * h
         else:
             objetivo = py1 + config.FRACCION_OJOS * ph
-        # clamp anatomico: los ojos quedan entre el 6% y el 45% de la
-        # altura de la persona (en primer plano estan por el 38-40%, en
-        # plano general por el 8%). El piso es 6% y no 3% para que una
-        # caja de cabeza incompleta no arrastre la gafa por encima de la
-        # frente, cosa que se veia en un par de fotos del dataset.
         objetivo = min(max(objetivo, py1 + 0.06 * ph), py1 + 0.45 * ph)
-        # y sin salir por arriba de la persona
         objetivo = max(objetivo, py1 + h / 2 + 2)
         if cy <= objetivo + 0.25 * h:
             return [x1, y1, x2, y2]        # ya esta a nivel de ojos (zona muerta)
@@ -246,12 +234,9 @@ class Percepcion:
         personas = [d for d in detecciones if d.cls_id == 6]
         cascos = [d for d in detecciones if d.cls_id in (0, 7)]
         marcas = []
-        # 1) personas primero (las cajas de EPP van encima)
         for d in personas:
             marcas.append({"caja": list(map(int, d.caja)), "tipo": "persona",
                            "etiqueta": f"Persona {d.conf:.2f}"})
-        # 2) EPP e incumplimientos (la clase 5 'none' no se dibuja: no es
-        #    alerta ni informa al supervisor; solo anade ruido visual)
         for d in detecciones:
             if d.cls_id in (5, 6):
                 continue

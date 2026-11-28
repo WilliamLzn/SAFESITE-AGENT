@@ -145,7 +145,6 @@ def despachar(repositorio, whatsapp, clave):
             try:
                 media = whatsapp.subir_imagen_bytes(trabajo["foto"])
             except Exception:
-                # Si no se subió el medio, todavía no se envió ningún mensaje.
                 whatsapp.enviar_texto(trabajo["texto"])
             else:
                 whatsapp.enviar_imagen(media, trabajo["caption"])
@@ -153,7 +152,6 @@ def despachar(repositorio, whatsapp, clave):
             whatsapp.enviar_texto(trabajo["texto"])
         estado = "aceptado_por_meta"
     except Exception:
-        # No reintentar un envío ambiguo: podría duplicar un mensaje aceptado.
         print("WhatsApp nube: Meta no confirmó el envío.", flush=True)
     repositorio.cerrar(clave, estado)
 

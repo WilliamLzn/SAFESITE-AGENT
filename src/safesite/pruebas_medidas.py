@@ -50,15 +50,11 @@ INTERVALO = 1.0 / FPS_SIM
 REPETICIONES = 5              # enunciado: minimo 5 ejecuciones por escenario
 SEED = 42
 
-# --- umbrales PRE-REGISTRADOS (fijados ANTES de ejecutar las pruebas) ---
 UMBRAL_M1 = 0.70              # recall de incidente (escena)
 UMBRAL_M2 = 0.10               # tasa de falsas alarmas
 UMBRAL_M3_S = 10.0            # tiempo de notificacion, segundos
 UMBRAL_M4 = 0                 # alertas duplicadas dentro del cooldown
 
-# Evidencia real previa (BITACORA E24/E28, WhatsApp con credenciales reales):
-#   envio HTTP de la alerta: media 1.9 s, max 2.5 s (resumen_fase4_whatsapp.json)
-#   ciclo completo webcam -> alerta con foto en el telefono: ~2.6 s (E28).
 
 
 class ActuadorRegistro(ActuadorBase):
@@ -86,7 +82,6 @@ class ActuadorHTTPCaido(ActuadorWhatsApp):
 
     def __init__(self):
         super().__init__()
-        # forzar modo ENVIO-REAL para pasar por la ruta de degradacion
         self.token, self.phone_id, self.destinatario = "x", "y", "z"
 
     def _post(self, ruta, json=None, data=None, files=None):
@@ -94,9 +89,6 @@ class ActuadorHTTPCaido(ActuadorWhatsApp):
         raise requests.exceptions.ConnectionError("simulacion: API caida")
 
 
-# ---------------------------------------------------------------------------
-# utilidades de seleccion determinista de escenarios
-# ---------------------------------------------------------------------------
 
 def cargar_gt(ruta_jpg, split):
     lbl = os.path.join(BASE, "dataset_v2", "labels", split,
@@ -151,9 +143,6 @@ def frame_de(ruta):
     return img
 
 
-# ---------------------------------------------------------------------------
-# log de ejecucion (enunciado Fase 2: percepciones, decisiones, acciones)
-# ---------------------------------------------------------------------------
 
 class LogEjecucion:
     def __init__(self, ruta):
@@ -167,9 +156,6 @@ class LogEjecucion:
         self.fh.flush()
 
 
-# ---------------------------------------------------------------------------
-# Parte A — M1 (recall de incidente) y M2 (falsas alarmas), val + test
-# ---------------------------------------------------------------------------
 
 def evaluar_split_log(agente, split, log, parte, rep):
     """Evalua todas las escenas de un split (incidente + control) con log
@@ -236,9 +222,6 @@ def _simular(agente, frame, zona, t_inicial, gt, log, parte, rep, split, ruta):
     return {"percibidas": percibidas, "alertadas": alertadas}
 
 
-# ---------------------------------------------------------------------------
-# Parte B — escenarios S1-S13 (normales, limite, falla esperada)
-# ---------------------------------------------------------------------------
 
 def construir_escenarios():
     """>=10 escenarios: normales, limite y de falla esperada (enunciado)."""
@@ -342,8 +325,6 @@ def correr_escenario(agente, sid, spec, log, rep, actuario):
                     frame, zona=sid, t_stamp=100.0 + k * INTERVALO)
                 _log_frame(log, "B", rep, sid, k, filtradas, incidentes, agente)
             agente.actuadores = [actuario]
-            # la alerta NO se perdio: quedo persistida en el historial del
-            # agente aunque el canal externo estuviera caido
             n_historial = len(agente.memoria.historial)
             persistidas = n_historial - n_historial_antes
             res.update(alertas=persistidas,          # metrica principal
@@ -358,13 +339,11 @@ def correr_escenario(agente, sid, spec, log, rep, actuario):
                 (480, 640, 3), np.uint8)
             fallos_seq = []
             if spec["patron"] == "reincidente-bloqueado":
-                # racha 1 (t=0..1.0) -> alerta; pausa; racha 2 dentro de 30 s
                 fallos_seq = [(0, frame_inc), (1, frame_inc), (2, frame_inc),
                               (3, frame_ctrl), (4, frame_ctrl),
                               (5, frame_inc), (6, frame_inc), (7, frame_inc)]
                 t0 = 100.0
             else:
-                # racha 2 empieza pasados los 30 s de cooldown
                 fallos_seq = [(0, frame_inc), (1, frame_inc), (2, frame_inc),
                               (3, frame_ctrl), (4, frame_ctrl),
                               (64, frame_inc), (65, frame_inc), (66, frame_inc)]
@@ -381,7 +360,6 @@ def correr_escenario(agente, sid, spec, log, rep, actuario):
                        bloqueadas=agente.alertas_bloqueadas_cooldown)
             return res
 
-        # escenario de imagen normal (S1-S5, S8)
         frame = frame_de(spec["ruta"])
         for k in range(spec["frames"]):
             incidentes, filtradas = agente.procesar_frame(
@@ -410,9 +388,6 @@ def _log_frame(log, parte, rep, sid, k, filtradas, incidentes, agente):
     )
 
 
-# ---------------------------------------------------------------------------
-# agregacion y reporte
-# ---------------------------------------------------------------------------
 
 def media_std(valores):
     """(media, desviacion) redondeados; None si no hay datos."""
@@ -445,7 +420,6 @@ def main():
     agente = SafeSiteAgent(device=device, actuadores=[ActuadorRegistro()])
     actuario = agente.actuadores[0]
 
-    # ---------------- Parte A: M1 + M2 (val + test, con repeticiones) ------
     parte_a = {}
     for split in ("val", "test"):
         recalls, falsas, por_rep = [], [], []
@@ -474,7 +448,6 @@ def main():
               f"(umbral>={UMBRAL_M1}) | falsas={media_fa}±{std_fa} "
               f"(umbral<={UMBRAL_M2})", flush=True)
 
-    # ---------------- Parte B: escenarios S1-S13 --------------------------
     escenarios = construir_escenarios()
     filas_csv, resultados_b = [], []
     for sid, tipo, desc, spec in escenarios:
@@ -515,13 +488,10 @@ def main():
               f"t_alerta={media_t}±{std_t} excepciones="
               f"{sum(1 for r in por_rep if r.get('excepcion'))}", flush=True)
 
-    # ---------------- veredictos M3/M4 -------------------------------------
-    # M3: tiempo de notificacion (sim + latencia de los K frames + envio)
     t_alerta_todos = [r["t_alerta_sim_media_s"] for r in resultados_b
                       if r["t_alerta_sim_media_s"] is not None]
     lats = [f["latencia_ms"] for f in filas_csv if f["latencia_ms"]]
     latencia_media = round(statistics.mean(lats), 1) if lats else None
-    # latencia por frame medida en la Parte B; envio real WhatsApp (E24):
     envio_whatsapp_s = 1.9
     media_t, std_t = media_std(t_alerta_todos)
     t_total = (media_t + config.K_FRAMES_CONFIRMACION * (latencia_media or 0) / 1000.0
@@ -583,7 +553,6 @@ def main():
         w.writeheader()
         w.writerows(filas_csv)
 
-    # tabla Markdown lista para pegar en el documento de la entrega
     filas_md = []
     for split in ("val", "test"):
         a = parte_a[split]

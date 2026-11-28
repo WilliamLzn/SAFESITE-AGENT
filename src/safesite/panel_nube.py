@@ -55,7 +55,6 @@ class LectorWeb:
             badge.nombre = empleado["nombre"]
             badge.puesto = empleado["puesto"]
             badge.turno = empleado["id_turno"]
-            # No permitir que los campos del QR habiliten una credencial bloqueada.
             if empleado["estado_badge"] != "activo":
                 badge.estado_badge = "bloqueado"
             elif badge.estado_badge != "activo":

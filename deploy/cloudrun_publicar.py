@@ -28,7 +28,6 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = os.path.dirname(AQUI)                 # deploy/ -> raiz del repo
 STAGING = os.path.join(tempfile.gettempdir(), "safesite_cloudrun_build")
 
-# lo que entra al contexto de build (lo mismo que copia el Dockerfile)
 COPIAS = [
     ("deploy/Dockerfile", "Dockerfile"),
     ("deploy/requirements.txt", "deploy/requirements.txt"),
@@ -48,8 +47,6 @@ COPIAS = [
 
 
 def _run(cmd, cwd=None):
-    # gcloud en Windows es un .cmd y CreateProcess no lo lanza directo:
-    # hay que pasar por cmd.exe (con /c) para que resuelva el PATHEXT
     if os.name == "nt":
         cmd = ["cmd", "/c"] + cmd
     print("  $ " + " ".join(cmd), flush=True)
@@ -99,7 +96,6 @@ def main():
     print("1/3 habilitando APIs y creando el repositorio de imagenes...")
     _run(["gcloud", "services", "enable", "run.googleapis.com",
           "cloudbuild.googleapis.com", "artifactregistry.googleapis.com"])
-    # el repositorio puede existir de corridas anteriores: no es error
     r = subprocess.run(
         ["cmd", "/c", "gcloud", "artifacts", "repositories", "create",
          "safesite", "--repository-format=docker", "--location", args.region],

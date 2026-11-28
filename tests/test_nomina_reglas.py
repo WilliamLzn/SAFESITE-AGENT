@@ -23,12 +23,10 @@ def test_a_tiempo_es_presente():
 
 
 def test_justo_en_la_tolerancia_es_presente():
-    # 14:10 = 10 min tarde: NO supera la tolerancia (se exige > 10)
     assert estado_asistencia(ACTIVO, TURNO_TARDE, [marc("14:10:00", "entrada")], REGLAS) == PRESENTE
 
 
 def test_pasada_la_tolerancia_es_tardanza():
-    # 14:12 = 12 min tarde > 10
     assert estado_asistencia(ACTIVO, TURNO_TARDE, [marc("14:12:00", "entrada")], REGLAS) == TARDANZA
 
 
@@ -37,7 +35,6 @@ def test_sin_marcaciones_es_ausente():
 
 
 def test_badge_bloqueado_tiene_prioridad_sobre_la_hora():
-    # Aunque llegue a tiempo, el badge bloqueado manda
     assert estado_asistencia(BLOQ, TURNO_TARDE, [marc("13:58:00", "entrada")], REGLAS) == BLOQUEADO
 
 

@@ -17,7 +17,7 @@
 
   function dibujar(resultado, capturado) {
     limpiarMarcas();
-    // Las cajas pertenecen a un fotograma anterior; no mostrar cajas vencidas.
+
     const restante = 950 - (performance.now() - capturado);
     if (restante <= 0) return;
     marcas.setAttribute("viewBox", `0 0 ${resultado.ancho} ${resultado.alto}`);

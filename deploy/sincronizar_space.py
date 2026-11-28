@@ -9,7 +9,6 @@ Uso, desde la raíz del repo:
     $env:HF_TOKEN = "hf_xxx"   # token de escritura (huggingface.co/settings/tokens)
     .venv\\Scripts\\python.exe deploy\\sincronizar_space.py --repo-id <usuario>/safesite-agent-demo
 
-    # armar la carpeta sin subir, para revisarla:
     .venv\\Scripts\\python.exe deploy\\sincronizar_space.py --no-push
 
 El best.pt pesa más de 10 MB y huggingface_hub lo maneja con LFS solo, no
@@ -27,7 +26,6 @@ DESTINO = os.path.join(AQUI, "space_build")     # staging (gitignored)
 
 CORRIDA_OFICIAL = "20261014_170459"             # la corrida que vale para la entrega
 
-# (origen relativo a RAIZ, destino relativo a DESTINO)
 COPIAS = [
     ("deploy/app.py", "app.py"),
     ("deploy/requirements.txt", "requirements.txt"),

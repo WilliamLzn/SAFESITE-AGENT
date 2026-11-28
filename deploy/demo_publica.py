@@ -140,7 +140,6 @@ def main():
                              "libre desde el 7860")
     args = parser.parse_args()
 
-    # consolas cp1252 no imprimen emojis (lección E36)
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:

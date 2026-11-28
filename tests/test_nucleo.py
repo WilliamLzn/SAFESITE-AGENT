@@ -27,7 +27,6 @@ def det(cls_id, conf, caja):
                      conf=conf, caja=list(caja))
 
 
-# --- razonamiento: rachas y confirmación en K frames ---
 
 def test_racha_confirma_exactamente_en_k():
     r = Razonamiento()
@@ -68,7 +67,6 @@ def test_umbrales_por_clase():
 
 
 def test_regla_de_coherencia_suprime_el_no_contradictorio():
-    # una persona con un guante detectado no debe generar "sin guantes"
     r = Razonamiento(coherencia=config.REGLA_COHERENCIA_VIVO)
     persona = det(6, 0.9, [0, 0, 100, 200])
     guante = det(1, 0.9, [40, 150, 60, 170])       # dentro de la persona
@@ -79,7 +77,6 @@ def test_regla_de_coherencia_suprime_el_no_contradictorio():
     assert 9 not in ids        # el no_gloves contradictorio, no
 
 
-# --- memoria: cooldown anti-spam ---
 
 def test_cooldown_bloquea_y_luego_deja_pasar():
     m = Memoria(cooldown_s=30)
@@ -92,7 +89,6 @@ def test_cooldown_bloquea_y_luego_deja_pasar():
     assert m.debe_alertar(inc, 131.0)         # la ventana ya pasó
 
 
-# --- percepción: geometría de las cajas ---
 
 def test_persona_contenedora():
     persona = det(6, 0.9, [0, 0, 100, 200])
@@ -103,8 +99,6 @@ def test_persona_contenedora():
 
 
 def test_reanclaje_de_gafas_no_sube_de_la_frente():
-    # caja de cabeza que solo cubre la parte alta: la gafa no debe quedar
-    # por encima del 6% de la altura de la persona
     persona = det(6, 0.9, [0, 0, 100, 1000])
     cabeza = det(7, 0.6, [40, 0, 60, 40])
     gafa = det(4, 0.5, [40, 800, 60, 820])
@@ -124,7 +118,6 @@ def test_deduplicar_visual_al_dibujar():
     assert any(d.cls_id == 6 for d in out)   # persona nunca se deduplica
 
 
-# --- agente: el ciclo completo con una percepción falsa ---
 
 class PercepcionFalsa:
     """Devuelve siempre las mismas detecciones, para probar el ciclo del
@@ -175,7 +168,6 @@ def test_ciclo_confirma_y_no_repite_la_alerta(monkeypatch):
         incidentes, _ = ag.procesar_frame(frame, "zona", t_stamp=100.0 + t)
     assert ag.alertas_emitidas == 1
     assert incidentes[0].clase_id == 7
-    # la misma racha no vuelve a alertar
     for t in (1.5, 2.0, 2.5):
         ag.procesar_frame(frame, "zona", t_stamp=100.0 + t)
     assert ag.alertas_emitidas == 1
@@ -189,7 +181,6 @@ def test_frame_valido_sin_faltas_no_alerta(monkeypatch):
     assert ag.alertas_emitidas == 0
 
 
-# --- y que los umbrales pre-registrados sigan donde deben ---
 
 def test_umbrales_preregistrados_de_la_suite():
     from src.safesite import pruebas_medidas as suite

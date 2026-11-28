@@ -101,12 +101,10 @@ class ActuadorWhatsApp(ActuadorBase):
         self.token = os.environ.get(token_env)
         self.phone_id = os.environ.get(phone_id_env)
         self.tiempos_envio_ms = []
-        # E32: limites anti-spam GLOBALES del canal (no por clase)
         self._t_ultimo_envio = None
         self._envios_hora = deque()      # marcas de tiempo de los envios de la ultima hora
         self.alertas_suprimidas = 0
 
-    # ---------- limites anti-spam del canal (E32) ----------
 
     def _permite_envio(self, forzar=False):
         """True si el mensaje puede enviarse segun los limites globales.
@@ -142,7 +140,6 @@ class ActuadorWhatsApp(ActuadorBase):
         return "ENVIO-REAL" if (self.token and self.phone_id
                                 and self.destinatario) else "DRY-RUN"
 
-    # ---------- capa HTTP ----------
 
     def _headers(self):
         return {"Authorization": f"Bearer {self.token}"}
@@ -158,16 +155,12 @@ class ActuadorWhatsApp(ActuadorBase):
                              json=json, data=data, files=files, timeout=30)
         self.tiempos_envio_ms.append((time.perf_counter() - t0) * 1000)
         if not resp.ok:
-            # E37: incluir el cuerpo del error de Meta (code/message) para
-            # que un 400 sea autodiagnosticable ("API access blocked",
-            # "Re-engagement message", token expirado, etc.)
             detalle = " ".join(resp.text[:300].split())
             raise requests.HTTPError(
                 f"{resp.status_code} {resp.reason} — Meta: {detalle}",
                 response=resp)
         return resp
 
-    # ---------- envios ----------
 
     def enviar_texto(self, texto, para=None):
         """Envia un mensaje de texto libre (a `para` o al destinatario de config)."""
@@ -195,9 +188,7 @@ class ActuadorWhatsApp(ActuadorBase):
         resp.raise_for_status()
         return resp.json()["messages"][0]["id"]
 
-    # ---------- interfaz del actuador ----------
 
-    # Lenguaje natural por clase de incumplimiento (para el mensaje al supervisor)
     DESCRIPCION_NATURAL = {
         7: "un trabajador SIN CASCO",
         8: "un trabajador SIN GAFAS de protección",
@@ -266,7 +257,6 @@ class ActuadorWhatsApp(ActuadorBase):
             self._registrar_envio()
             return "dry-run"
 
-        # 1) intentar con la imagen del frame anotado
         if frame_anotado is not None:
             try:
                 import cv2
@@ -285,7 +275,6 @@ class ActuadorWhatsApp(ActuadorBase):
                 print(f"⚠️ WhatsApp: fallo el envio con imagen ({e}); "
                       f"degradando a texto puro")
 
-        # 2) fallback: texto puro (la alerta nunca se pierde)
         try:
             wamid = self.enviar_texto(self._caption(incidente, incluir_foto=False))
             self._registrar_envio()
@@ -345,7 +334,6 @@ class ActuadorWhatsApp(ActuadorBase):
             print(f"❌ WhatsApp: fallo tambien el texto del lote: {e}")
             return None
 
-    # ---------- plantilla (produccion con numero de negocio real) ----------
 
     def construir_payload(self, incidente):
         """Payload con plantilla `alerta_epp` (requerida en produccion)."""

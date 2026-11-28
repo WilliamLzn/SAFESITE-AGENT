@@ -42,7 +42,6 @@ class MuestraRecursos:
                         pass
                 self.valores.append(fila)
         except Exception:
-            # No convertir un fallo de telemetría en fallo del entrenamiento.
             return
 
     def iniciar(self):

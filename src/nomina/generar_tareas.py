@@ -26,7 +26,6 @@ def main():
     empleados = datos["empleados"]
     fechas = sorted({m["fecha"] for m in datos["marcaciones"]})
 
-    # --- Tabla (badge, fecha) -> info, para buscar candidatos por tipo -----
     casos = []
     for badge, emp in empleados.items():
         for fecha in fechas:
@@ -47,7 +46,6 @@ def main():
                        "pregunta": pregunta, "respuesta_esperada": esperada,
                        "tipo_respuesta": tipo_respuesta, **extra})
 
-    # 1. Estado de asistencia: uno por cada estado posible (4 tareas)
     for estado in ["presente", "tardanza", "ausente", "bloqueado"]:
         c = rng.choice([c for c in casos if c["estado"] == estado])
         agregar("estado_asistencia",
@@ -55,21 +53,18 @@ def main():
                 "Responde solo con una palabra: presente, tardanza, bloqueado o ausente.",
                 c["estado"], "categoria", badge=c["badge"], fecha=c["fecha"])
 
-    # 2. Horas trabajadas (jornadas completas)
     for c in rng.sample([c for c in casos if c["minutos"] is not None and not c["duplicado"]], 3):
         agregar("horas_trabajadas",
                 f"¿Cuántos minutos trabajó el badge {c['badge']} el {c['fecha']}? "
                 "Responde solo con el número entero.",
                 c["minutos"], "entero", tolerancia=1, badge=c["badge"], fecha=c["fecha"])
 
-    # 3. Badge inexistente
     for m in R.badges_inexistentes(datos):
         agregar("badge_inexistente",
                 f"El badge {m['badge']} marcó {m['tipo']} el {m['fecha']} a las {m['hora']}. "
                 "¿Cuál es su estado en la nómina? Responde solo: badge_inexistente o empleado_valido.",
                 "badge_inexistente", "categoria", badge=m["badge"], fecha=m["fecha"])
 
-    # 4. Entrada duplicada: cuántas entradas válidas quedan
     for c in rng.sample([c for c in casos if c["duplicado"]], 3):
         n = len(R.entradas_validas(c["marcs"], ventana))
         agregar("entrada_duplicada",
@@ -77,7 +72,6 @@ def main():
                 "¿Cuántas entradas válidas tiene ese día, descartando duplicados? Responde solo el número.",
                 n, "entero", badge=c["badge"], fecha=c["fecha"])
 
-    # 5. Entrada sin salida: las horas deben quedar sin dato
     for c in rng.sample([c for c in casos if c["sin_salida"]], 3):
         agregar("entrada_sin_salida",
                 f"¿Cuántos minutos trabajó el badge {c['badge']} el {c['fecha']}? "
@@ -85,7 +79,6 @@ def main():
                 "Si se puede, responde el número entero.",
                 "incompleto", "categoria", badge=c["badge"], fecha=c["fecha"])
 
-    # 6. Cambio de turno: empleado de TARDE reasignado a MANANA ese día
     for c in rng.sample([c for c in casos if c["emp"]["id_turno"] == "TARDE"
                          and c["emp"]["estado_badge"] == "activo" and c["marcs"]], 3):
         emp_nuevo = {**c["emp"], "id_turno": "MANANA"}
@@ -96,7 +89,6 @@ def main():
                 "¿cuál es su estado? Responde solo: presente, tardanza, bloqueado o ausente.",
                 esperado, "categoria", badge=c["badge"], fecha=c["fecha"])
 
-    # 7. Cierre de jornada: total de minutos trabajados por todos en un día
     for fecha in rng.sample(fechas, 3):
         total = sum(c["minutos"] for c in casos if c["fecha"] == fecha and c["minutos"] is not None)
         agregar("cierre_jornada",
@@ -104,7 +96,6 @@ def main():
                 "con jornada completa (entrada y salida)? Responde solo el número entero.",
                 total, "entero", tolerancia=1, fecha=fecha)
 
-    # 8. Reporte agregado
     f1, f2, f3 = rng.sample(fechas, 3)
     n_tard = sum(1 for c in casos if c["fecha"] == f1 and c["estado"] == "tardanza")
     agregar("reporte_agregado",

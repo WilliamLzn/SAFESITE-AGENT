@@ -26,8 +26,6 @@ def _cargar_env():
     ruta = os.path.join(raiz, ".env")
     if not os.path.exists(ruta):
         return
-    # utf-8-sig: en Windows, PowerShell/escribores suelen anteponer BOM
-    # (EF BB BF); utf-8-sig lo elimina y tambien lee utf-8 plano.
     with open(ruta, encoding="utf-8-sig") as f:
         for linea in f:
             linea = linea.strip()

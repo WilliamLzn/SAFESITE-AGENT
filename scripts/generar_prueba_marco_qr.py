@@ -25,15 +25,11 @@ def main():
     tarjetas = []
     for bid in ids:
         tarjeta, _ = hacer_tarjeta(empleados[bid])
-        # Se conserva intacto el QR negro y su zona blanca de cuatro módulos.
-        # El marco oscuro rodea esa zona sin invadirla.
         qr_x = (CARD_W - 400) // 2
         qr_y = int(CARD_H * 0.18) + int(CARD_H * 0.06)
         draw = ImageDraw.Draw(tarjeta)
         draw.rectangle((qr_x - 16, qr_y - 16, qr_x + 415, qr_y + 415),
                        outline=(15, 18, 18), width=16)
-        # La versión original tiene muy poco espacio entre el QR y la banda.
-        # Redibujar el identificador evita que el nuevo marco lo tape.
         y_estado = CARD_H - int(CARD_H * 0.12)
         draw.rectangle((0, qr_y + 416, CARD_W, y_estado - 1), fill="white")
         draw.text((CARD_W // 2, (qr_y + 416 + y_estado) // 2),

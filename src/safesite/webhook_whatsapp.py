@@ -117,7 +117,6 @@ def main():
                             os.getenv("WEBHOOK_VERIFY_TOKEN"))
     except ValueError as exc:
         parser.error(str(exc))
-    # La verificación GET incluye un secreto en la query: no registrar URLs.
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
     app.run(host="127.0.0.1", port=args.port, threaded=True,
             use_reloader=False, debug=False)

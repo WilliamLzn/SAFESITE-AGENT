@@ -14,14 +14,12 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parents[2]
 DATOS = RAIZ / "data" / "nomina"
 
-# Estados posibles de un empleado en un día
 PRESENTE = "presente"
 TARDANZA = "tardanza"
 BLOQUEADO = "bloqueado"
 AUSENTE = "ausente"
 
 
-# ---------------------------------------------------------------- carga
 
 def cargar_datos(carpeta=DATOS):
     """Lee los archivos generados y los deja listos para consultar."""
@@ -39,7 +37,6 @@ def cargar_datos(carpeta=DATOS):
             "marcaciones": marcaciones, "reglas": reglas}
 
 
-# ------------------------------------------------------------ utilidades
 
 def _a_datetime(fecha, hora):
     """'2026-11-02' + '06:15:00' -> objeto datetime."""
@@ -73,7 +70,6 @@ def entradas_validas(marcs_dia, ventana_duplicado_min):
     return validas
 
 
-# --------------------------------------------------------------- reglas
 
 def estado_asistencia(empleado, turno, marcs_dia, reglas):
     """Estado de un empleado en un día: presente, tardanza, bloqueado o ausente.

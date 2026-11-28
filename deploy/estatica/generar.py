@@ -25,7 +25,6 @@ def copiar(origen, destino):
 def main():
     print("Generando assets de la demo estática…")
 
-    # 1) el modelo exportado a ONNX (el validado contra best.pt en E52)
     origen = os.path.join(RAIZ, "runs", "safesite", "tuned_v2_s",
                           "weights", "best.onnx")
     destino = os.path.join(AQUI, "modelo", "best.onnx")
@@ -36,7 +35,6 @@ def main():
     print(f"  + modelo/best.onnx "
           f"({os.path.getsize(destino) / 1e6:.1f} MB)")
 
-    # 2) fotos del set de test (para el sorteo con etiqueta oficial)
     carpeta = os.path.join(AQUI, "fotos")
     os.makedirs(carpeta, exist_ok=True)
     origen = os.path.join(RAIZ, "dataset_v2", "images", "test")
@@ -47,7 +45,6 @@ def main():
             n += 1
     print(f"  + fotos/ ({n} fotos de test)")
 
-    # 3) etiquetas oficiales de test: nombre -> ids de clase presentes
     etiquetas = {}
     origen = os.path.join(RAIZ, "dataset_v2", "labels", "test")
     for nombre in sorted(os.listdir(origen)):
@@ -58,7 +55,6 @@ def main():
         etiquetas[nombre[:-4] + ".jpg"] = ids
     print(f"  + etiquetas de {len(etiquetas)} fotos")
 
-    # 4) figuras del EDA
     origen = os.path.join(RAIZ, "eda", "figuras")
     for nombre in sorted(os.listdir(origen)):
         if nombre.endswith(".png"):
@@ -66,7 +62,6 @@ def main():
                    os.path.join(AQUI, "figuras", nombre))
     print("  + figuras/ (6 figuras del EDA)")
 
-    # 5) métricas y corrida oficial, tal cual quedaron en el repo
     with open(os.path.join(RAIZ, "eda", "salidas", "metricas_e44.json"),
               encoding="utf-8") as f:
         metricas = json.load(f)
@@ -74,7 +69,6 @@ def main():
                              f"resultados_{CORRIDA_OFICIAL}.json")
     with open(ruta_json, encoding="utf-8") as f:
         corrida = json.load(f)
-    # la tabla MD oficial (texto) para mostrarla íntegra
     with open(os.path.join(RAIZ, "runs", "agente", "pruebas",
                            f"tabla_resultados_{CORRIDA_OFICIAL}.md"),
               encoding="utf-8") as f:

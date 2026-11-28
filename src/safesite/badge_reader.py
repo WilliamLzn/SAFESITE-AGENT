@@ -85,14 +85,12 @@ class LectorBadgeQR:
         self.detectar_cada_n_frames = detectar_cada_n_frames
         self.cola_max_tamaño = cola_max_tamaño
 
-        # Cola y hilo de detección
         self._cola_frames = deque(maxlen=cola_max_tamaño)
         self._cola_lock = threading.Lock()
         self._detener = False
         self._hilo_deteccion = None
         self._iniciado = False
 
-        # Estado de lecturas (acceso thread-safe)
         self._lecturas_lock = threading.Lock()
         self._ultima_lectura_por_badge = {}   # badge_id -> timestamp
         self._ultimo_intento_por_badge = {}   # badge_id -> timestamp (fallido)
@@ -103,7 +101,6 @@ class LectorBadgeQR:
         self._ultimo_analisis = 0.0
         self._ultimo_invalido = 0.0
 
-    # ------------------------------------------------------------------ inicio/parada
 
     def iniciar(self):
         """Inicia el hilo de detección QR en segundo plano."""
@@ -155,13 +152,11 @@ class LectorBadgeQR:
                     "ultimo_analisis": self._ultimo_analisis,
                     "ultimo_invalido": self._ultimo_invalido}
 
-    # ------------------------------------------------------------------ bucle de detección (hilo separado)
 
     def _bucle_deteccion(self):
         """Bucle principal del hilo: procesa frames de la cola y detecta QRs."""
         frames_sin_qr = 0
         while not self._detener:
-            # Obtener un frame de la cola
             frame = None
             with self._cola_lock:
                 if self._cola_frames:
@@ -174,7 +169,6 @@ class LectorBadgeQR:
 
             ahora = time.time()
 
-            # Generar versiones preprocesadas del frame
             versiones = self._preprocesar(frame)
 
             visibles = {}
@@ -213,7 +207,6 @@ class LectorBadgeQR:
                             badge.qr_imagen = "data:image/jpeg;base64," + base64.b64encode(imagen).decode("ascii")
                     visibles[badge.badge_id] = badge
 
-                    # --- lógica de cooldown ---
                     ultima_ok = self._ultima_lectura_por_badge.get(
                         badge.badge_id, 0)
                     hace_ok = ahora - ultima_ok
@@ -242,7 +235,6 @@ class LectorBadgeQR:
 
                     with self._lecturas_lock:
                         self._ultimas_lecturas.append(lectura)
-                        # Mantener solo las últimas 50 lecturas
                         if len(self._ultimas_lecturas) > 50:
                             self._ultimas_lecturas = self._ultimas_lecturas[-50:]
 
@@ -263,7 +255,6 @@ class LectorBadgeQR:
             else:
                 frames_sin_qr = 0
 
-    # ------------------------------------------------------------------ preprocesamiento
 
     @staticmethod
     def _preprocesar(frame: np.ndarray) -> List[np.ndarray]:
@@ -272,16 +263,13 @@ class LectorBadgeQR:
 
         gris = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
-        # CLAHE para contraste adaptativo (mejor para iluminación desigual)
         clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
         gris_clahe = clahe.apply(gris)
 
-        # Umbral binario simple (mejor para QRs de alto contraste)
         _, umbral = cv2.threshold(gris, 127, 255, cv2.THRESH_BINARY)
 
         versiones.extend([gris, gris_clahe, umbral])
 
-        # Rotación 180 para QRs volteados
         h, w = gris.shape
         centro = (w / 2, h / 2)
         M = cv2.getRotationMatrix2D(centro, 180, 1.0)

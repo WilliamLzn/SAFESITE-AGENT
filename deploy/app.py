@@ -30,8 +30,6 @@ import time
 import uuid
 from datetime import datetime
 
-# localizar la raíz del proyecto: sirve igual si se corre desde deploy/
-# (repo local) que desde la raíz de un Space
 AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = AQUI if os.path.isdir(os.path.join(AQUI, "src")) else os.path.dirname(AQUI)
 sys.path.insert(0, RAIZ)
@@ -73,9 +71,6 @@ INTERVALO_S = 0.5
 CORRIDA_OFICIAL = "20261014_170459"   # la corrida que vale para la entrega
 DIR_PRUEBAS_WEB = os.path.join("runs", "agente", "pruebas_web")
 
-# el modelo se carga una sola vez por agente; el de la demo y el de la
-# suite viven separados. Los locks son porque ultralytics no es thread-safe
-# y Gradio atiende las sesiones en hilos.
 _lock_demo = threading.Lock()
 _lock_suite = threading.Lock()
 _agente_demo = None
@@ -102,7 +97,6 @@ def tag_modelo():
     return os.path.basename(os.path.dirname(os.path.dirname(config.RUTA_MODELO)))
 
 
-# --- demo en vivo: percibir, decidir, actuar ---
 
 def _procesar_burst(agente, frame, zona, n_frames=FRAMES_POR_ESCENA):
     """Pasa el mismo frame varias veces seguidas, como video corto (igual
@@ -226,7 +220,6 @@ def verificar(img_rgb, zona, gt, ses):
     ses["alertas"] += len(incidentes_totales)
     ses["frames_fallidos"] += fallidos
 
-    # veredicto contra el ground truth (solo fotos del set de test)
     veredicto = ""
     if gt:
         esperadas = {config.NOMBRES_CLASES[c] for c in gt["esperado_no"]}
@@ -256,8 +249,6 @@ def verificar(img_rgb, zona, gt, ses):
                     f"→ {len(incidentes_totales)} incidente(s): "
                     f"{', '.join(i.clase for i in incidentes_totales) or 'ninguno'}")
 
-    # resumen y bitácora van a las dos pestañas (demo y fallas) porque es
-    # la misma sesión de trabajo
     resumen = _resumen_md(zona, ses)
     log = "\n".join(ses["log"][-25:])
     return (anotado_rgb, decisiones_md, _tabla_detecciones(filtradas_ultimo),
@@ -347,7 +338,6 @@ def simular_falla(opcion, zona, ses):
     with _lock_demo:
         pasos = _procesar_burst(ag, frame, zona)
 
-    # lo que el sensor entregó, para verlo además de leerlo
     if frame is None:
         canvas = np.zeros((480, 640, 3), dtype=np.uint8)
         titulo = "SIN DATO (frame None)"
@@ -365,7 +355,6 @@ def simular_falla(opcion, zona, ses):
     delta = ag.frames_fallidos - fallidos_antes
     ses["frames_fallidos"] += delta
 
-    # reacción del agente, frame por frame
     que = ("percepción fallida registrada" if delta else "sin detecciones")
     filas = [f"| {k} | {que} |" for k in range(1, len(pasos) + 1)]
     tabla = ("| Frame | Qué hizo el agente |\n|---|---|\n" + "\n".join(filas))
@@ -385,12 +374,10 @@ def simular_falla(opcion, zona, ses):
               "inventó alertas.")
     log = _log_linea(ses, f"falla simulada ({FALLAS[opcion][0]}) -> "
                           f"frames fallidos +{delta}")
-    # resumen y bitácora a las dos pestañas: es la misma sesión
     resumen = _resumen_md(zona, ses)
     return canvas, md, resumen, resumen, log, log, ses
 
 
-# --- pruebas en vivo: la suite del proyecto corriendo en el navegador ---
 
 def _nueva_marca():
     os.makedirs(DIR_PRUEBAS_WEB, exist_ok=True)
@@ -442,7 +429,6 @@ def correr_parte_b(repeticiones=5):
                            "excepciones": sum(1 for r in por_rep
                                               if r.get("excepcion"))})
 
-    # veredictos M3/M4 (misma agregacion que pruebas_medidas.main)
     ts_medios = [r["t_alerta_sim_media_s"] for r in resultados
                  if r["t_alerta_sim_media_s"] is not None]
     lats = [f["latencia_ms"] for f in filas_csv if f["latencia_ms"]]
@@ -578,7 +564,6 @@ def correr_parte_a():
            tabla, ruta_json, os.path.join(dir_marca, "log_ejecucion.jsonl"))
 
 
-# --- resultados oficiales y métricas ---
 
 def _cargar_oficial():
     base = os.path.join(RAIZ, "runs", "agente", "pruebas")
@@ -620,7 +605,6 @@ def _tabla_detector(metricas, split):
     return filas
 
 
-# --- la interfaz ---
 
 def _tema():
     """Tema de la página. Se elige con --tema o con SAFESITE_TEMA:
@@ -655,7 +639,6 @@ def construir_ui():
         st_ses = gr.State(None)
         st_gt = gr.State(None)
 
-        # ---------------- pestana 1: demo en vivo ----------------
         with gr.Tab("Demo en vivo"):
             gr.Markdown(
                 "Toma una foto con la webcam, sube una imagen o trae una del "
@@ -697,7 +680,6 @@ def construir_ui():
                                         "procesó y qué decidió, con hora)",
                                      lines=8, interactive=False)
 
-        # ---------------- pestana 2: fallas del sensor ----------------
         with gr.Tab("Fallas del sensor"):
             gr.Markdown(
                 "Las cámaras fallan: dejan de entregar datos, mandan basura "
@@ -726,7 +708,6 @@ def construir_ui():
                 label="Bitácora de la sesión (compartida con la demo)",
                 lines=8, interactive=False)
 
-        # ---------------- pestana 3: pruebas en vivo ----------------
         with gr.Tab("Pruebas (M1–M4)"):
             gr.Markdown(
                 "Aquí corre en vivo la misma suite de pruebas del proyecto "
@@ -796,7 +777,6 @@ def construir_ui():
                 json_a = gr.File(label="Resultados M1/M2 (JSON)")
                 log_a = gr.File(label="Log M1/M2 frame por frame (JSONL)")
 
-        # ---------------- pestana 4: resultados oficiales ----------------
         with gr.Tab("Resultados oficiales"):
             gr.Markdown(
                 f"Corrida oficial de la suite, hecha en el equipo local con "
@@ -842,7 +822,6 @@ def construir_ui():
                 gr.File(value=os.path.join(base, f"tabla_resultados_{CORRIDA_OFICIAL}.md"),
                         label="Tabla oficial (Markdown)")
 
-        # ---------------- pestana 5: EDA y metricas ----------------
         with gr.Tab("EDA y métricas"):
             figuras = os.path.join(RAIZ, "eda", "figuras")
             metricas = _cargar_metricas()
@@ -891,8 +870,6 @@ def construir_ui():
                     "es de 640×640 y el 4.5% de la muestra es muy oscura | La "
                     "inferencia se mantiene en 640 o más; el aumento de datos "
                     "nocturno queda como recomendación para cámaras 24/7 |")
-                # Las 6 figuras que genera el EDA (eda/04_figuras.py),
-                # cada una con su lectura: qué muestra y por qué está aquí
                 with gr.Row():
                     with gr.Column():
                         gr.Image(value=os.path.join(figuras,
@@ -1102,11 +1079,9 @@ def construir_ui():
                     gr.Markdown("_(no se encontró "
                                 "`eda/salidas/metricas_e44.json`)_")
 
-        # ---------------- pestana 6: instrucciones ----------------
         with gr.Tab("Cómo probar"):
             gr.Markdown(INSTRUCCIONES)
 
-        # ---------------- eventos ----------------
         def _nueva_sesion():
             zona = f"web_{uuid.uuid4().hex[:8]}"
             ses = {"verificaciones": 0, "alertas": 0, "frames_fallidos": 0,
@@ -1133,7 +1108,6 @@ def construir_ui():
 
 
 INSTRUCCIONES = """
-### Cómo probar el agente (10 a 15 minutos)
 
 **1. Una foto con falta (el caso típico)**
 Trae una foto del set de test hasta que salga una con faltas (la página te
@@ -1160,7 +1134,6 @@ en primer plano, lo más probable es que te marque como "SIN CASCO".
 Corre los 13 escenarios en la pestaña de pruebas y compara con la corrida
 oficial en «Resultados oficiales»: en CPU deben salir iguales.
 
-### Qué hace cada parte
 - El que ve es el detector (YOLOv8s, una herramienta externa): encuentra
   cascos, guantes, chalecos, botas, gafas y las faltas `no_*` en cada imagen.
 - Las decisiones son código propio: umbrales por clase, confirmar una falta
@@ -1185,15 +1158,8 @@ def main():
     if args.tema:
         os.environ["SAFESITE_TEMA"] = args.tema
     demo = construir_ui()
-    # prioridad al puerto explicito del proyecto, luego el PORT estandar de
-    # contenedores (Cloud Run lo inyecta; los contenedores del proyecto lo
-    # traen en ENV), y 7860 para uso local directo
     puerto = int(os.environ.get("SAFESITE_PUERTO")
                  or os.environ.get("PORT") or 7860)
-    # En el Space hay que escuchar en 0.0.0.0; local, en 127.0.0.1 para que
-    # la URL impresa sea abrible en el navegador (0.0.0.0 no se abre).
-    # En contenedores (Docker/Claw) también hace falta 0.0.0.0: se marca
-    # con SAFESITE_SERVIDOR=publico en la imagen.
     en_publico = (bool(os.environ.get("HF_SPACE_ID")
                       or os.environ.get("SPACE_ID"))
                   or os.environ.get("SAFESITE_SERVIDOR") == "publico")

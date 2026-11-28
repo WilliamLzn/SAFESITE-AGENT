@@ -63,17 +63,11 @@ class Razonamiento:
 
     def __init__(self, umbrales_incumplimiento=None, coherencia=None,
                  k_frames=None):
-        # estado de corto plazo: (zona, clase_id) -> info de la racha actual
         self._rachas = {}
         self.k_frames = config.K_FRAMES_CONFIRMACION if k_frames is None else k_frames
         if not isinstance(self.k_frames, int) or isinstance(self.k_frames, bool) or self.k_frames < 1:
             raise ValueError("k_frames debe ser un entero positivo")
-        # E33: umbral POR CLASE `no_*` (perfil VIVO calibrado en el piloto).
-        # None = umbral global de evaluacion (config.UMBRAL_INCUMPLIMIENTO).
         self.umbrales_incumplimiento = umbrales_incumplimiento
-        # E35: regla de coherencia por persona (solo perfil VIVO):
-        # {cls_positivo: cls_no_*} — si el positivo esta detectado en la
-        # MISMA persona, el `no_*` contradictorio se suprime.
         self.coherencia = coherencia or None
         self.suprimidas_coherencia = 0
 
@@ -104,7 +98,6 @@ class Razonamiento:
                 presentes.add(d.cls_id)
 
         confirmados = []
-        # 1) actualizar rachas de las clases presentes
         for cls_id in presentes:
             clave = (zona, cls_id)
             confs = [d.conf for d in detecciones_filtradas if d.cls_id == cls_id]
@@ -122,7 +115,6 @@ class Razonamiento:
 
             racha = self._rachas[clave]
             if racha["n"] == self.k_frames:
-                # punto exacto de confirmacion: emitir una sola vez
                 confirmados.append(Incidente(
                     zona=zona,
                     clase_id=cls_id,
@@ -135,13 +127,10 @@ class Razonamiento:
                 ))
                 racha["ya_confirmado"] = True
 
-        # 2) decaer rachas de clases ausentes en este frame
         for clave in list(self._rachas.keys()):
             if clave[0] == zona and clave[1] not in presentes:
                 del self._rachas[clave]
 
-        # 3) rachas ya confirmadas no re-confirman hasta reinicio (cooldown
-        #    lo maneja la Memoria; aqui evitamos doble emision en la misma racha)
         return confirmados
 
     def filtrar_por_clase(self, detecciones):
@@ -170,11 +159,9 @@ class Razonamiento:
             if d.conf >= umbral:
                 salida.append(d)
 
-        # --- E35: coherencia por persona (solo si el perfil lo activa) ---
         if self.coherencia:
             personas = [d for d in salida if d.cls_id == 6]
             if personas:
-                # clases positivas presentes por persona (id del objeto Persona)
                 positivos_por_persona = {}
                 for d in salida:
                     if d.cls_id in self.coherencia:

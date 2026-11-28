@@ -39,7 +39,6 @@ umbrales por clase) replicada desde `src/safesite/`.
 Rama servida por GitHub Pages; el código del proyecto vive en `main`.
 """
 
-# lo que va al sitio (igual que el staging del publicador de HF, E53)
 SITIO = ["index.html", "app.js", "styles.css", "datos.js"]
 CARPETAS = ["modelo", "fotos", "figuras"]
 

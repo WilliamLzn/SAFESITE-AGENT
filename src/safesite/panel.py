@@ -92,10 +92,6 @@ PAGINA = """<!DOCTYPE html>
   .estado-camara-overlay { position:absolute; bottom:20px; left:50%; transform:translateX(-50%); z-index:50; background:rgba(10,8,18,0.75); backdrop-filter:blur(12px); color:var(--texto); padding:8px 18px; border-radius:30px; border:1px solid var(--borde); font-size:.82rem; font-weight:700; pointer-events:none; max-width:90%; text-align:center; box-shadow:0 12px 32px -6px rgba(0,0,0,0.5); }
 
   /* ---------- contenedor scrollable de badges ---------- */
-  #badge-contenedor { overflow-y:auto; border-radius:20px; display:grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap:14px; padding:18px; border:1px solid var(--borde-suave); box-shadow:var(--sombra-color); }
-  #badge-contenedor::-webkit-scrollbar { width: 5px; }
-  #badge-contenedor::-webkit-scrollbar-track { background: rgba(255,255,255,0.02); }
-  #badge-contenedor::-webkit-scrollbar-thumb { background: var(--borde-suave); border-radius: 3px; }
 
   /* ---------- tarjeta de badge ---------- */
   .badge-none { color:var(--texto-sec); font-style:italic; text-align:center; padding:50px 20px; }
@@ -129,7 +125,6 @@ PAGINA = """<!DOCTYPE html>
   .ok { color:var(--ok); } .falta { color:var(--alerta); }
   .panel { padding:18px; }
   .panel h2 { font-size:.85rem; margin:0 0 12px; color:var(--texto-sec); font-weight:600; letter-spacing:0.02em; display:flex; align-items:center; gap:8px; }
-  #log { max-height:380px; overflow-y:auto; font-size:.82rem; }
   .incidente { border-left:3px solid var(--alerta); padding:8px 12px; margin-bottom:8px; background:rgba(239,68,68,0.08); border-radius:8px; }
   .incidente .hora { color:var(--texto-sec); font-size:.72rem; }
   .vacio { color:var(--texto-sec); font-style:italic; }
@@ -189,7 +184,6 @@ PAGINA = """<!DOCTYPE html>
   .badge-card h2 { margin:0 0 5px; font-size:1.3rem; }
 
   /* ---------- múltiples cards de badge ---------- */
-  #badge-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
   .badge-card-multiple { background:var(--tarjeta); border-radius:12px; padding:14px;
                 text-align:center; border:2px solid var(--gris); display:flex;
                 flex-direction:column; }
@@ -269,12 +263,6 @@ PAGINA = """<!DOCTYPE html>
   .video-container { max-width:none; border-radius:6px; border:1px solid #384144; }
   .video { border-radius:0; object-fit:contain; }
   .video[hidden] { display:none; }
-  #marcas-web { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
-  #marcas-web rect { fill:none; stroke:currentColor; stroke-width:2; vector-effect:non-scaling-stroke; }
-  #marcas-web text { fill:currentColor; paint-order:stroke; stroke:#101819; stroke-width:4; font-weight:700; }
-  #marcas-web g { color:#8ce8a5; }
-  #marcas-web .persona { color:#7edcff; }
-  #marcas-web .falta, #marcas-web .qr-bloqueado { color:#ff9285; }
   .estado-camara-overlay { left:16px; bottom:16px; transform:none; border-radius:3px;
                            padding:8px 12px; background:rgba(16,19,21,.9);
                            border-color:#535c5a; font-weight:500; }
@@ -284,8 +272,6 @@ PAGINA = """<!DOCTYPE html>
   .boton:focus-visible { outline-color:#f1bd7c; }
   .derecha { grid-template-rows:minmax(240px,1fr) auto auto; gap:12px; }
   .derecha > div, #badge-contenedor { border-radius:5px; background:var(--tarjeta); }
-  #badge-contenedor { padding:14px; border-color:var(--borde-suave); }
-  #badge-cards { grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); }
   .badge-card-compacta { border-radius:4px; background:#22282a; padding:14px;
                          min-height:0; gap:8px; }
   .badge-card-compacta:hover { transform:none; box-shadow:none; border-color:#64706d; }
@@ -303,12 +289,10 @@ PAGINA = """<!DOCTYPE html>
   .aviso-demo strong { color:#f5e0c5; }
   @media (max-width:900px) { .layout { grid-template-columns:1fr; } }
   @media (max-width:700px) {
-    #badge-cards { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .layout { padding:0 16px 24px; }
     .aviso-demo, .conexion { margin-left:16px; margin-right:16px; }
   }
   @media (max-width:440px) {
-    #badge-cards { grid-template-columns:1fr; }
     .cabecera { padding:0 16px 16px; }
     .cabecera-nota { display:none; }
     .wrap { padding:18px 0; }
@@ -352,15 +336,10 @@ PAGINA = """<!DOCTYPE html>
   .badge-card-compacta .epp-icon.falta { border-color:#f18d81; color:#ffd0c9; background:#552f2b; }
   .badge-card-compacta .epp-icon.sin-detectar { border-color:#74817e; color:#c1c9c7; background:#30393a; }
   .epp-nota { color:#b8c4c2; font-size:.7rem; line-height:1.35; margin:4px 0; }
-  #vista-dashboard-contenido { padding:0 24px 28px; }
-  #vista-dashboard-contenido .derecha { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:auto; height:auto; gap:14px; align-items:start; }
-  #vista-dashboard-contenido .panel, #badge-contenedor { margin:0; min-width:0; }
-  #vista-dashboard-contenido #badge-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,300px)); gap:12px; }
   .indicadores { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:12px 0 20px; }
   .indicador { border-left:3px solid #d9a268; padding:8px 12px; background:#20292a; }
   .indicador strong { display:block; font-size:1.55rem; color:#f4eee4; }
   .indicador span { color:#b8c4c2; font-size:.76rem; }
-  #marcaciones-hoy { max-height:250px; overflow:auto; }
   .laboratorio { max-width:1200px; }
   .lab-intro { max-width:76ch; color:#c7d0cc; line-height:1.6; }
   .lab-pasos { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:20px 0; }
@@ -401,7 +380,6 @@ PAGINA = """<!DOCTYPE html>
   .comparacion > div { background:#202b2b; line-height:1.6; }
   .comparacion strong { color:#f2d2aa; }
   @media (max-width:750px) {
-    #vista-dashboard-contenido .derecha, .lab-pasos, .lab-banco { grid-template-columns:1fr; }
     .indicadores { grid-template-columns:1fr; }
   }
 </style></head><body><div class="wrap">
@@ -1160,9 +1138,6 @@ class PanelSafeSite:
         elif modo_web and canal_web is not None:
             self.actuador_async = canal_web
             actuadores.append(canal_web)
-        # E33/E35: el panel corre por defecto con el perfil VIVO (umbrales
-        # por clase + regla de coherencia calibrados en el piloto);
-        # --perfil evaluacion reproduce el umbral global 0.15 de la suite.
         perfil_umbrales = (config.UMBRALES_INCUMPLIMIENTO_VIVO
                            if perfil == "vivo" else None)
         coherencia = (config.REGLA_COHERENCIA_VIVO
@@ -1187,12 +1162,10 @@ class PanelSafeSite:
         self.marca_fps = time.time()
         self.fps = 0.0
         self.incidentes = collections.deque(maxlen=50)
-        # ---------- maquina de estados de la camara (Fase 1) ----------
         self.estado_camara = config.ESTADO_RECONOCIENDO
         self.estado_camara_ts = time.time()
         self.estado_camara_mensaje = "Reconociendo…"
         self._badge_en_proceso = None   # badge_id que esta siendo procesado ahora
-        # ---------- lector de badges QR (hilo separado para >=30 FPS) ----------
         self.lector_qr = lector_qr
         if lector_qr is None:
             self.lector_qr = LectorBadgeQR(cooldown_segundos=2.0, detectar_cada_n_frames=5)
@@ -1203,10 +1176,7 @@ class PanelSafeSite:
         self._qr_visibles = {}
         self._resultado_qr = {}
         self._ultima_observacion_qr = 0.0
-        # Las cards de badge se mantienen visibles hasta que el trabajador
-        # marque salida (no expiran por tiempo).
 
-    # ---------- bucle de captura ----------
     def _capturar(self):
         cam = cv2.VideoCapture(0, cv2.CAP_DSHOW)
         if not cam.isOpened():
@@ -1235,7 +1205,6 @@ class PanelSafeSite:
                 hay_badge_activo = False
                 lectura = None
 
-                # ---------- lectura de badge QR (hilo separado, no bloquea) ----------
                 self.lector_qr.encolar_frame(frame)
                 lecturas = self.lector_qr.obtener_lecturas()
                 for observacion in self.lector_qr.obtener_observaciones():
@@ -1247,7 +1216,6 @@ class PanelSafeSite:
                             if badge.badge_id in self.badges_activos:
                                 self.badges_activos[badge.badge_id]["datos"]["epp"] = None
                         self._qr_visibles.update(observacion)
-                        # La misma tolerancia que evita rearmados por parpadeo.
                         self._qr_visibles = {
                             bid: badge for bid, badge in self._qr_visibles.items()
                             if bid in self._presentaciones_qr._ausencias}
@@ -1281,8 +1249,6 @@ class PanelSafeSite:
 
                 ahora_ts = time.time()
 
-                # Determinar si hay un badge ACTIVO detectado
-                # Prioridad: lecturas del frame actual, luego última lectura reciente como respaldo
                 lectura = None
                 if lecturas:
                     lectura = lecturas[0]
@@ -1300,13 +1266,11 @@ class PanelSafeSite:
                     bid = None
                     nombre = None
 
-                # ---------- maquina de estados de la camara ----------
                 if not hay_badge_activo:
                     self.estado_camara = config.ESTADO_RECONOCIENDO
                     self.estado_camara_mensaje = "Reconociendo…"
                     self._badge_en_proceso = None
                 elif lectura and lectura.badge:
-                    # Nuevo badge detectado o re-detección
                     if self._badge_en_proceso is None or self._badge_en_proceso != bid:
                         self._badge_en_proceso = bid
                         self.estado_camara = config.ESTADO_RECONOCIDO
@@ -1339,7 +1303,6 @@ class PanelSafeSite:
                     self._conteos = {}
                     self._faltas = []
 
-                # ---------- recuadro del QR (persiste mientras haya lectura reciente) ----------
                 lectura_dibujar = lecturas[0] if lecturas else self.ultima_lectura
                 if not enviar_marcas and lectura_dibujar and lectura_dibujar.caja \
                         and lectura_dibujar.badge \
@@ -1359,16 +1322,13 @@ class PanelSafeSite:
                     self._ultimo_frame_guardado_en = time.monotonic()
                     self._ultimas_filtradas = filtradas
 
-                    # ---------- gestionar badge activo ----------
                     if hay_badge_activo and lectura and lectura.badge:
                         bid = lectura.badge.badge_id
 
-                        # Construir datos del badge para el frontend
                         if lectura.badge.valido:
                             anterior = self.badges_activos.get(bid, {}).get("datos", {}).get("epp") or {}
                             epp = dict(anterior)
                             if len(self._qr_visibles) == 1 and bid in self._qr_visibles:
-                                # Es evidencia de la escena, no asociación persona-EPP.
                                 epp = fusionar_epp_escena(
                                     anterior, self._estado_epp(filtradas))
                             datos = {
@@ -1395,7 +1355,6 @@ class PanelSafeSite:
                                 "epp": None,
                             }
 
-                        # Guardar o actualizar el badge activo (se mantiene hasta salida)
                         self.badges_activos[bid] = {
                             "datos": datos,
                             "ultima_deteccion": ahora_ts,
@@ -1439,7 +1398,6 @@ class PanelSafeSite:
             conteos[d.nombre] = conteos.get(d.nombre, 0) + 1
         return conteos
 
-    # ---------- estado EPP asociado al badge (H4) ----------
     @staticmethod
     def _estado_epp(filtradas):
         """Determina si la persona tiene o le falta cada EPP.
@@ -1457,7 +1415,6 @@ class PanelSafeSite:
             "botas": True if "boots" in nombres else (False if "no_boots" in nombres else None),
         }
 
-    # ---------- worker de WhatsApp ----------
     def _enviar_whatsapp(self):
         while True:
             incidentes, frame = self.cola.get()
@@ -1473,7 +1430,6 @@ class PanelSafeSite:
         if self.whatsapp_real is not None and not self.modo_web:
             threading.Thread(target=self._enviar_whatsapp, daemon=True).start()
 
-    # ---------- endpoints ----------
     def frame_jpeg(self):
         with self.lock:
             frame = self.ultimo_frame
@@ -1482,7 +1438,6 @@ class PanelSafeSite:
         ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
         return buf.tobytes() if ok else None
 
-    # ---------- control del canal WhatsApp (E32) ----------
 
     def toggle_whatsapp(self):
         """Alterna la pausa del envío de WhatsApp.
@@ -1514,7 +1469,6 @@ class PanelSafeSite:
         credenciales = asociar_credenciales(crudo, filtradas, self.registro) if faltas else {}
         frame = frame.copy() if frame is not None else None
         ahora = time.time()
-        # deduplicar por clase (dos personas sin casco = 1 falta en el msg)
         por_clase = {}
         for d in faltas:
             if d.cls_id not in por_clase or d.conf > por_clase[d.cls_id].conf:
@@ -1534,7 +1488,6 @@ class PanelSafeSite:
                     "en_cola": bool(wamid and self.modo_web),
                     "faltas": [i.clase for i in incidentes],
                     "detalle": None if wamid else "envío falló (ver consola)"}
-        # sin faltas actuales: mensaje de estado de prueba del canal
         if self.whatsapp_real.modo not in ("ENVIO-REAL", "ENVIO-EN-COLA"):
             print("📲 WhatsApp[DRY-RUN] manual: zona sin incumplimientos",
                   flush=True)
@@ -1568,12 +1521,10 @@ class PanelSafeSite:
                         [d for d in getattr(self, "_ultimas_filtradas", [])])
                         if len(self._qr_visibles) == 1 else {},
                 }
-            # Solo badges detectados (cards dinámicas - aparecen al escanear QR)
             badges_lista = []
             for bid, d in self.badges_activos.items():
                 datos = d["datos"].copy()
                 ahora_ts = time.time()
-                # EPP activo solo por 8 segundos después de detectar el badge
                 datos["detectado_recientemente"] = (ahora_ts - d["ultima_deteccion"]) < 8.0
                 datos["tiempo_deteccion"] = d["ultima_deteccion"]
                 badges_lista.append(datos)
@@ -1581,7 +1532,6 @@ class PanelSafeSite:
         ahora = time.time()
         diagnostico_qr["invalido_reciente"] = ahora - diagnostico_qr["ultimo_invalido"] < 5
         diagnostico_qr["analisis_atrasado"] = ahora - diagnostico_qr["ultimo_analisis"] > 10
-        # Alertas de jornada sin salida
         alertas_jornada = self.registro.obtener_jornadas_sin_salida()
         return {
             "zona": self.zona,
@@ -1602,12 +1552,10 @@ class PanelSafeSite:
             "lector_qr": diagnostico_qr,
             "asistencia": self.registro.resumen_panel(),
             "alertas_jornada": alertas_jornada,
-            # ---------- maquina de estados de la camara ----------
             "estado_camara": self.estado_camara,
             "estado_camara_mensaje": self.estado_camara_mensaje,
         }
 
-    # ---------- endpoints de badges v2 ----------
     def badge_estado(self):
         """Devuelve solo badges detectados recientemente (cards dinámicas).
         Aparecen al escanear QR, desaparecen al marcar salida."""
@@ -1785,7 +1733,6 @@ def crear_app(panel, *, modo_web=False, percepcion_lab=None, mostrar_whatsapp=Tr
     def alerta_manual():
         return jsonify(actual().enviar_alerta_manual())
 
-    # ---------- rutas de badges v2 ----------
     @app.route("/badge/estado")
     def badge_estado():
         return jsonify(actual().badge_estado())
@@ -1802,7 +1749,6 @@ def crear_app(panel, *, modo_web=False, percepcion_lab=None, mostrar_whatsapp=Tr
     def badge_todos():
         return jsonify(actual().badge_todos())
 
-    # ---------- rutas de jornada y salida forzada ----------
     @app.route("/badge/jornada-alertas")
     def badge_jornada_alertas():
         return jsonify(actual().badge_jornada_alertas())

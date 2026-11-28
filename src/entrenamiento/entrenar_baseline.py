@@ -15,7 +15,6 @@ import os
 import sys
 from pathlib import Path
 
-# El script también se ejecuta directamente desde src/entrenamiento.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from src.safesite.huella import argumentos_huella, validar_huella, crear_directorio, medir_etapa
 
@@ -30,8 +29,6 @@ SEED = 42
 def extraer_metricas(metricas):
     """Serializa las metricas de validacion de ultralytics (global + por clase)."""
     box = metricas.box
-    # Fix E29: antes se hacia `names.values()` y `i in nombres` (int entre strings)
-    # -> siempre caia al fallback clase_{i}. Normalizar a dict {int: nombre}.
     nombres_raw = getattr(metricas, "names", None) or {}
     if hasattr(nombres_raw, "items"):
         nombres = {}
@@ -117,7 +114,6 @@ def main():
     best = getattr(model.trainer, "best", None)
     print(f"\nCheckpoint best: {best}")
 
-    # evaluacion con best.pt sobre val y test (metricas por clase incluidas)
     mejor = YOLO(best)
     resumen = {"run": args.name, "best_checkpoint": str(best),
                "config": vars(args)}

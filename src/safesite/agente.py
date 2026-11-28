@@ -64,7 +64,6 @@ class SafeSiteAgent:
         t0 = time.perf_counter()
         t_stamp = t_stamp if t_stamp is not None else t0
 
-        # 1) PERCIBIR
         frame_invalido = (
             frame is None
             or not hasattr(frame, "shape")
@@ -72,10 +71,6 @@ class SafeSiteAgent:
             or frame.size == 0
         )
         if frame_invalido:
-            # sensor sin dato (frame corrupto, negro, None o formato invalido):
-            # registrar, NO actuar y continuar con el siguiente frame. La
-            # racha de confirmacion temporal NO se rompe ante un fallo
-            # transitorio (decision documentada en la bitacora).
             self.frames_fallidos += 1
             print(f"⚠️ percepcion sin dato (frame invalido) zona={zona} "
                   f"origen={origen}", flush=True)
@@ -88,13 +83,10 @@ class SafeSiteAgent:
                   f"{type(e).__name__}: {e}", flush=True)
             return [], []
 
-        # 2) RAZONAR (umbral por clase + confirmacion temporal)
         filtradas = self.razonamiento.filtrar_por_clase(detecciones)
         incidentes = self.razonamiento.evaluar(zona, t_stamp, filtradas,
                                                origen=origen)
 
-        # 3) ACTUAR — LOTE CONSOLIDADO: todas las faltas del frame en un
-        #    solo mensaje (cooldown por (zona, clase) como antes)
         nuevos = [inc for inc in incidentes
                   if self.memoria.debe_alertar(inc, t_stamp)]
         self.alertas_bloqueadas_cooldown += len(incidentes) - len(nuevos)

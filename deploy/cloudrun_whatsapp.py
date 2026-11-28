@@ -76,7 +76,6 @@ def conceder_firestore(cuenta):
 
 
 def preparar_recursos():
-    # Se cargan solo en el proceso de publicación; no entran al contexto.
     sys.path.insert(0, str(RAIZ))
     import src.safesite  # noqa: F401
 

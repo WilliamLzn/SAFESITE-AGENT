@@ -45,5 +45,4 @@ def asociar_credenciales(frame, detecciones, registro):
                 if all(_cobertura(d.caja, persona) >= 0.50
                        for d in faltas if d.cls_id == clase)}
     except Exception:
-        # Si no se puede vincular el QR, no se pierde la alerta de escena.
         return {}
