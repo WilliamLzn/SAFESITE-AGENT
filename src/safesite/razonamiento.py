@@ -15,6 +15,14 @@ from datetime import datetime
 from . import config
 
 
+@dataclass(frozen=True)
+class CredencialIncidente:
+    """Titular registrado del QR observado; no autentica al portador."""
+    badge_id: str
+    id_empleado: str
+    nombre: str = ""
+
+
 @dataclass
 class Incidente:
     """Un incumplimiento confirmado por el agente."""
@@ -26,9 +34,10 @@ class Incidente:
     t_confirmacion: float          # t_stamp del frame que confirmo
     t_inicio_deteccion: float     # primer frame de la racha
     origen_ultimo_frame: str = ""
+    credencial: CredencialIncidente | None = None
 
     def como_dict(self):
-        return {
+        detalle = {
             "zona": self.zona,
             "clase": self.clase,
             "clase_id": self.clase_id,
@@ -40,6 +49,13 @@ class Incidente:
                 timespec="seconds"),
             "origen_ultimo_frame": self.origen_ultimo_frame,
         }
+        if self.credencial:
+            detalle["credencial_observada"] = {
+                "badge_id": self.credencial.badge_id,
+                "id_empleado": self.credencial.id_empleado,
+                "nombre": self.credencial.nombre,
+            }
+        return detalle
 
 
 class Razonamiento:

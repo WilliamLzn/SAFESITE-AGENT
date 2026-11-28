@@ -12,13 +12,13 @@ def test_fusion_conserva_evidencia_hasta_que_haya_otra():
     assert previo == {"casco": True, "gafas": False}
 
 
-def test_badge_estado_consulta_asistencia(monkeypatch):
+def test_badge_estado_consulta_asistencia():
     registro = SimpleNamespace(
         empleado_por_badge=lambda bid: {} if bid == "sin" else {"id_empleado": bid},
         esta_dentro=lambda bid: bid == "dentro",
     )
-    monkeypatch.setattr(panel, "registro_asistencia", registro)
     instancia = object.__new__(panel.PanelSafeSite)
+    instancia.registro = registro
     instancia.lock = threading.Lock()
     instancia.badges_activos = {
         bid: {"datos": {"badge_id": bid}, "ultima_deteccion": 0}

@@ -6,6 +6,14 @@
 **Fecha:** 02-nov-2026  
 **Idioma:** español
 
+> **Calidad ambiental y computacional (26-nov-2026):** el proyecto incorpora
+> medición optativa de energía, emisiones estimadas, tiempo y recursos para
+> entrenamiento, evaluación y un benchmark del agente. El protocolo,
+> alcance y límites se encuentran en `Documentation/HUELLA_Y_COSTO_COMPUTACIONAL.md`.
+> Los entrenamientos históricos no se midieron y no deben presentarse como
+> mediciones. El panel, la nube y los servicios externos requieren mediciones
+> separadas.
+
 ---
 
 ## 1. Contexto y alcance

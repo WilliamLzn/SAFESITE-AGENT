@@ -70,14 +70,19 @@ def _hora_trabajada_desde(fecha_entrada: datetime) -> float:
 class RegistroAsistencia:
     """Gestiona entradas/salidas de badges y consulta la nómina."""
 
-    def __init__(self, tarifa_por_hora=TARIFA_POR_HORA):
+    def __init__(self, tarifa_por_hora=TARIFA_POR_HORA, *,
+                 archivo_marcaciones=None, datos_nomina=None):
         self.tarifa_por_hora = tarifa_por_hora
         self.lock = threading.Lock()
         self._datos_nomina = None
         # _estado_actual: badge_id -> {"dentro": bool, "ultima_entrada": datetime|None}
         self._estado_actual = {}
-        DIR_ASISTENCIA.mkdir(parents=True, exist_ok=True)
-        self._cargar_nomina()
+        self.archivo_marcaciones = Path(archivo_marcaciones or ARCHIVO_MARCACIONES)
+        self.archivo_marcaciones.parent.mkdir(parents=True, exist_ok=True)
+        if datos_nomina is None:
+            self._cargar_nomina()
+        else:
+            self._datos_nomina = datos_nomina
         self._recuperar_estado_desde_marcaciones()
 
     # ---------------------------------------------------------------- nomina
@@ -104,7 +109,7 @@ class RegistroAsistencia:
     def _recuperar_estado_desde_marcaciones(self):
         """Reconstruye quién está dentro leyendo el historial de marcaciones."""
         try:
-            with open(ARCHIVO_MARCACIONES, encoding="utf-8") as f:
+            with self.archivo_marcaciones.open(encoding="utf-8") as f:
                 for linea in f:
                     linea = linea.strip()
                     if not linea:
@@ -135,7 +140,7 @@ class RegistroAsistencia:
         with self.lock:
             dentro = sum(bool(e.get("dentro")) for e in self._estado_actual.values())
             try:
-                with open(ARCHIVO_MARCACIONES, encoding="utf-8") as archivo:
+                with self.archivo_marcaciones.open(encoding="utf-8") as archivo:
                     marcaciones = [json.loads(linea) for linea in archivo if linea.strip()]
             except FileNotFoundError:
                 marcaciones = []
@@ -197,7 +202,7 @@ class RegistroAsistencia:
             "fecha": datetime.now().strftime("%Y-%m-%d"),
             "hora": datetime.now().strftime("%H:%M:%S"),
         }
-        with open(ARCHIVO_MARCACIONES, "a", encoding="utf-8") as f:
+        with self.archivo_marcaciones.open("a", encoding="utf-8") as f:
             f.write(json.dumps(registro, ensure_ascii=False) + "\n")
 
     # ---------------------------------------------------------------- consultas
@@ -275,7 +280,7 @@ class RegistroAsistencia:
         """Lee marcaciones de un badge en una fecha desde el JSONL."""
         resultado = []
         try:
-            with open(ARCHIVO_MARCACIONES, encoding="utf-8") as f:
+            with self.archivo_marcaciones.open(encoding="utf-8") as f:
                 for linea in f:
                     linea = linea.strip()
                     if not linea:
@@ -353,7 +358,7 @@ class RegistroAsistencia:
 
         # Leer todas las marcaciones del badge en el rango de la semana
         try:
-            with open(ARCHIVO_MARCACIONES, encoding="utf-8") as f:
+            with self.archivo_marcaciones.open(encoding="utf-8") as f:
                 entradas_por_dia = {}
                 salidas_por_dia = {}
                 for linea in f:

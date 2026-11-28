@@ -1,0 +1,2 @@
+# Dependencia optativa, separada para no cambiar el entorno de inferencia.
+codecarbon==3.3.3

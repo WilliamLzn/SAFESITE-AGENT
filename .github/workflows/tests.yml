@@ -14,6 +14,6 @@ jobs:
         with:
           python-version: "3.12"
       - name: dependencias (solo lo que necesitan los tests)
-        run: pip install numpy opencv-python-headless pytest
+        run: pip install numpy opencv-python-headless pytest flask pillow requests zxing-cpp
       - name: tests del nucleo
         run: python -m pytest tests -q

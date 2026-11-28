@@ -23,18 +23,41 @@ import queue
 import threading
 import time
 from datetime import datetime
+from io import BytesIO
+from pathlib import Path
 
 import cv2
-from flask import Flask, Response, jsonify, request
+from flask import Flask, Response, g, jsonify, request, send_file
 
 from . import config
-from .actuarios import ActuadorConsola, ActuadorWhatsApp
+from .actuarios import ActuadorBase, ActuadorConsola, ActuadorWhatsApp
 from .agente import SafeSiteAgent
+from .atribucion import asociar_credenciales
 from .percepcion import Percepcion
 from .razonamiento import Incidente
 from .badge_reader import LectorBadgeQR
 from .asistencia import registro_asistencia
-from .laboratorio import comparar_k
+from .laboratorio import comparar_cooldown, comparar_k, probar_robustez
+
+DIRECTORIO_BADGES = Path(__file__).resolve().parents[2] / "badges"
+
+
+def hoja_badges_demo():
+    """Una hoja A4 con dos tarjetas originales, sin alterar sus códigos QR."""
+    from PIL import Image, ImageDraw
+
+    hoja = Image.new("RGB", (1654, 2338), "white")
+    trazo = ImageDraw.Draw(hoja)
+    for x, numero in zip((297, 857), ("007", "008")):
+        y = 250
+        with Image.open(DIRECTORIO_BADGES / f"badge_BDG-{numero}.png") as tarjeta:
+            hoja.paste(tarjeta, (x, y))
+            trazo.rectangle((x - 1, y - 1, x + tarjeta.width, y + tarjeta.height),
+                            outline="#74817e")
+    archivo = BytesIO()
+    hoja.save(archivo, "PDF", resolution=200)
+    archivo.seek(0)
+    return archivo
 
 PAGINA = """<!DOCTYPE html>
 <html lang="es"><head>
@@ -245,6 +268,13 @@ PAGINA = """<!DOCTYPE html>
   .izquierda, .derecha { min-width:0; }
   .video-container { max-width:none; border-radius:6px; border:1px solid #384144; }
   .video { border-radius:0; object-fit:contain; }
+  .video[hidden] { display:none; }
+  #marcas-web { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  #marcas-web rect { fill:none; stroke:currentColor; stroke-width:2; vector-effect:non-scaling-stroke; }
+  #marcas-web text { fill:currentColor; paint-order:stroke; stroke:#101819; stroke-width:4; font-weight:700; }
+  #marcas-web g { color:#8ce8a5; }
+  #marcas-web .persona { color:#7edcff; }
+  #marcas-web .falta, #marcas-web .qr-bloqueado { color:#ff9285; }
   .estado-camara-overlay { left:16px; bottom:16px; transform:none; border-radius:3px;
                            padding:8px 12px; background:rgba(16,19,21,.9);
                            border-color:#535c5a; font-weight:500; }
@@ -286,6 +316,14 @@ PAGINA = """<!DOCTYPE html>
 
   .navegacion { display:flex; gap:8px; padding:0 24px 16px; flex-wrap:wrap; }
   .navegacion button[aria-selected="true"] { border-color:#d9a268; color:#ffe1b9; }
+  .boton.whatsapp-icono { display:inline-grid; place-items:center; width:44px; min-height:42px;
+    padding:0; margin-inline-start:auto; color:#25d366; border-color:#25d366; background:#182b22; }
+  .boton.whatsapp-icono[aria-pressed="true"] { color:#10271a; background:#25d366; }
+  .boton.whatsapp-icono:hover:not(:disabled) { box-shadow:inset 0 0 0 2px currentColor; }
+  .boton.whatsapp-icono:focus-visible { outline-color:#9df7ba; }
+  .boton.whatsapp-icono:disabled { cursor:not-allowed; }
+  .whatsapp-icono[aria-pressed="true"] .whatsapp-pausa { display:none; }
+  [data-sin-whatsapp] #btn-wa, [data-sin-whatsapp] #btn-alerta { display:none; }
   .vista[hidden] { display:none !important; }
   .layout-camara { display:block; }
   .layout-camara .video-container { width:min(100%, 1000px, max(280px, calc(177.78vh - 462.23px))); max-width:100%; }
@@ -328,10 +366,42 @@ PAGINA = """<!DOCTYPE html>
   .lab-pasos { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:20px 0; }
   .lab-pasos > div, .lab-controles { padding:18px; background:#1b2526; border-left:3px solid #d9a268; }
   .lab-pasos p { color:#bdc9c6; line-height:1.5; margin-bottom:0; }
+  .badge-descarga { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin:0 0 12px; }
+  .badge-descarga .boton { text-decoration:none; }
+  .badge-descarga small { color:#c7d0cc; }
+  .lab-robustez { margin:0 0 32px; padding:16px; background:#1b2526; border-left:3px solid #d9a268; }
+  .lab-robustez h3 { margin:0; }
+  .lab-acciones { display:flex; gap:8px; flex-wrap:wrap; }
+  .lab-robustez ol { padding:0; list-style:none; }
+  .lab-caso { padding:8px 0; border-top:1px solid #485552; }
+  .lab-caso button { text-align:left; }
+  .lab-caso p { margin:6px 0 0; color:#c7d0cc; overflow-wrap:anywhere; }
+  .lab-caso[data-estado="ok"] p { color:#b8f4c9; }
+  .lab-caso[data-estado="fallo"] p { color:#ffd0c9; }
+  .lab-caso[data-estado="ejecutando"] p { color:#f2d2aa; }
+  .lab-banco { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(245px,1fr); gap:20px; align-items:start; }
+  .lab-monitor { min-width:0; margin:0; border:1px solid #485552; background:#131a1b; border-radius:5px; overflow:hidden; }
+  .lab-monitor figcaption { padding:10px 14px; background:#263032; font-weight:600; }
+  .lab-pantalla { position:relative; display:grid; place-items:center; aspect-ratio:4/3; max-height:400px;
+                 background:#101617; overflow:hidden; text-align:center; }
+  .lab-pantalla[data-vista="sin-dato"] { background:repeating-linear-gradient(135deg,#151d1e 0 14px,#1a2223 14px 28px); }
+  .lab-pantalla[data-vista="recuperacion"] { background:#162821; }
+  .lab-pantalla img { position:absolute; width:100%; height:100%; object-fit:contain; inset:0; }
+  .lab-centro { position:relative; color:#f4eee4; font-weight:700; padding:12px; }
+  .lab-senal { position:absolute; top:8px; left:8px; margin:0; padding:4px 8px; background:#131a1b;
+               color:#f2d2aa; border:1px solid #485552; font-size:.85rem; text-align:left; }
+  .lab-avance { padding:12px 14px; min-height:105px; }
+  .lab-avance p { margin:5px 0; color:#c7d0cc; }
+  .lab-avance progress { width:100%; accent-color:#d9a268; }
+  .lab-banco ol { margin-top:0; }
+  .lab-caso[data-seleccionado] { border-left:3px solid #d9a268; padding-left:8px; }
+  .lab-explicacion { margin:14px 0; }
+  .lab-explicacion summary { cursor:pointer; font-weight:650; }
+  .lab-robustez button:focus-visible, .badge-descarga a:focus-visible { outline:2px solid #f2d2aa; outline-offset:3px; }
   .comparacion > div { background:#202b2b; line-height:1.6; }
   .comparacion strong { color:#f2d2aa; }
   @media (max-width:750px) {
-    #vista-dashboard-contenido .derecha, .lab-pasos { grid-template-columns:1fr; }
+    #vista-dashboard-contenido .derecha, .lab-pasos, .lab-banco { grid-template-columns:1fr; }
     .indicadores { grid-template-columns:1fr; }
   }
 </style></head><body><div class="wrap">
@@ -347,11 +417,21 @@ PAGINA = """<!DOCTYPE html>
   <button class="boton" data-vista="camara" aria-selected="true" onclick="cambiarVista('camara')">Cámara</button>
   <button class="boton" data-vista="dashboard" aria-selected="false" onclick="cambiarVista('dashboard')">Dashboard</button>
   <button class="boton" data-vista="laboratorio" aria-selected="false" onclick="cambiarVista('laboratorio')">Laboratorio</button>
+  <button id="btn-wa" class="boton whatsapp-icono" type="button" onclick="toggleWA()"
+          aria-label="Envío automático por WhatsApp" aria-pressed="false"
+          title="Consultando estado de WhatsApp…" disabled>
+    <svg width="23" height="23" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M12 2.5a9.5 9.5 0 0 0-8.3 14.1l-1.2 4.9 4.9-1.2A9.5 9.5 0 1 0 12 2.5Z"
+            stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+      <path d="M8.2 6.9c-1.1.4-1.4 1.6-1 2.9.8 2.7 3.3 5.2 6 6.1 1.3.4 2.7.1 3-1l.2-.7c0-.3-.1-.5-.4-.6l-2.2-1c-.3-.1-.5 0-.7.2l-.7.9c-1.6-.7-2.5-1.7-3.2-3.2l.8-.8c.2-.2.3-.4.2-.7l-.9-2.1c-.1-.2-.5-.2-1.1 0Z"
+            fill="currentColor"/>
+      <path class="whatsapp-pausa" d="M4 4 20 20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    </svg>
+  </button>
 </nav>
 <section class="vista" id="vista-dashboard" hidden>
 <div class="aviso-demo"><strong>Modo de demostración:</strong> 10 segundos reales equivalen a 1 hora simulada. Las horas y los valores son estimaciones de prueba, no una liquidación de nómina.</div>
 <div class="controles">
-  <button id="btn-wa" class="boton" onclick="toggleWA()">⏸️ Pausar WhatsApp</button>
   <button id="btn-alerta" class="boton" onclick="alertaManual()">📨 Enviar alerta ahora</button>
   <span class="faltas-badge" id="faltas-badge"></span>
 </div>
@@ -359,6 +439,10 @@ PAGINA = """<!DOCTYPE html>
 
 <div class="layout layout-camara vista" id="vista-camara">
   <div class="izquierda">
+    <section class="badge-descarga" aria-label="Material para probar el lector QR">
+      <a class="boton" href="/badges/plantilla">Descargar 2 badges QR (PDF)</a>
+      <small>Para una prueba más realista, descarga e imprime al 100 % estos dos badges QR: uno activo y uno bloqueado.</small>
+    </section>
     <div class="video-container">
       <img class="video" src="/video" alt="video en vivo">
       <div class="estado-camara-overlay" id="estado-camara">Reconociendo…</div>
@@ -405,14 +489,49 @@ PAGINA = """<!DOCTYPE html>
   </div>
 </section>
 <section class="vista laboratorio" id="vista-laboratorio" hidden>
-  <h2>Laboratorio de decisiones</h2>
-  <p class="lab-intro">Prueba cómo cambia la decisión del agente al exigir más o menos observaciones consecutivas.
-  Comparamos las mismas dos imágenes simuladas; no cambiamos el agente en vivo, no usamos la cámara ni enviamos alertas.</p>
-  <div class="lab-pasos">
-    <div><strong>1. La escena</strong><p>El modelo detecta «sin casco» en dos fotogramas consecutivos, con confianza 38 %. La detección ya pasó el filtro.</p></div>
-    <div><strong>2. La regla K</strong><p>K indica cuántos fotogramas consecutivos necesita el agente antes de confirmar un incidente.</p></div>
-    <div><strong>3. La comparación</strong><p>La base usa K=2. Cambia K y observa si la misma evidencia sigue siendo suficiente.</p></div>
-  </div>
+  <h2>Laboratorio</h2>
+  <section class="lab-robustez" aria-labelledby="lab-robustez-titulo">
+    <h3 id="lab-robustez-titulo">Robustez del agente · S9–S13</h3>
+    <p class="lab-intro">Reproduce las cinco fallas de la diapositiva. Ejecuta un caso o graba la secuencia completa. Son pruebas aisladas: no interrumpen la cámara ni envían mensajes reales.</p>
+    <div class="lab-acciones">
+      <button class="boton" type="button" onclick="ejecutarRobustez(true)">Reproducir S9–S13</button>
+      <button class="boton" type="button" onclick="ejecutarRobustez(false)">Ejecutar siguiente caso</button>
+      <button class="boton" type="button" onclick="limpiarRobustez()">Limpiar resultados</button>
+    </div>
+    <p id="lab-robustez-estado" role="status">0 de 5 casos ejecutados.</p>
+    <div class="lab-banco">
+    <figure class="lab-monitor">
+      <figcaption id="lab-monitor-titulo">Monitor de prueba · Sin ejecutar</figcaption>
+      <div class="lab-pantalla" id="lab-pantalla">
+        <img id="lab-fotograma" alt="" hidden>
+        <strong class="lab-centro" id="lab-centro">Selecciona una prueba</strong>
+        <p class="lab-senal" id="lab-senal">Señal simulada · no es la webcam</p>
+      </div>
+      <div class="lab-avance">
+        <progress id="lab-progreso" max="1" value="0" aria-label="Avance del caso"></progress>
+        <p id="lab-paso" role="status">Aquí se reproducen la entrada y la respuesta registrada por el agente.</p>
+      </div>
+    </figure>
+    <ol id="lab-casos">
+      <li class="lab-caso" data-caso="S9"><button class="boton" type="button">S9 · Fotograma negro</button><p>Pendiente · Sin alerta, con YOLO real.</p></li>
+      <li class="lab-caso" data-caso="S10"><button class="boton" type="button">S10 · Cámara sin dato</button><p>Pendiente · Registra el fallo y continúa.</p></li>
+      <li class="lab-caso" data-caso="S11"><button class="boton" type="button">S11 · Imagen de un canal</button><p>Pendiente · Descarta la entrada inválida.</p></li>
+      <li class="lab-caso" data-caso="S12"><button class="boton" type="button">S12 · WhatsApp caído</button><p>Pendiente · Guarda el incidente en el historial aislado.</p></li>
+      <li class="lab-caso" data-caso="S13"><button class="boton" type="button">S13 · Modelo inexistente</button><p>Pendiente · Rechaza el arranque de forma controlada.</p></li>
+    </ol>
+    </div>
+  </section>
+  <details class="lab-explicacion">
+  <summary>¿Cuándo se confirma una alerta? Prueba el número de fotogramas (K)</summary>
+  <p class="lab-intro">K es cuántos fotogramas seguidos deben mostrar la misma falta para confirmarla. Con K=1, un solo aviso de «sin casco» cuenta. Con K=3, si solo aparece una vez, no se alerta. Prueba «Falsa detección breve» con K=1 y compárala con la base.</p>
+  <label for="lab-escenario">Escenario simulado</label>
+  <select id="lab-escenario">
+    <option value="persistente">Falta persistente</option>
+    <option value="breve">Falsa detección breve</option>
+    <option value="oclusion">Oclusión intermedia</option>
+    <option value="clase">Clase equivocada</option>
+  </select>
+  <p>La base usa el valor configurado en el agente. Ambas versiones reciben las mismas detecciones simuladas; no se usa la webcam ni se cambia la configuración real.</p>
   <div class="lab-controles">
   <label for="lab-k">Confirmaciones necesarias (K, entre 1 y 10)</label>
   <input id="lab-k" type="number" min="1" max="10" value="3">
@@ -420,6 +539,11 @@ PAGINA = """<!DOCTYPE html>
   <button class="boton" onclick="restablecerLaboratorio()">Restablecer</button>
   <div id="lab-resultado" role="status"></div>
   </div>
+  </details>
+  <h3>Pausa entre alertas · S6 y S7</h3>
+  <p class="lab-intro">Repite la misma falta antes y después del límite. El reloj está simulado: no tienes que esperar 30 segundos.</p>
+  <button class="boton" type="button" onclick="demostrarCooldown(this)">Comparar reincidencias</button>
+  <div id="lab-cooldown" role="status"></div>
 </section>
 <script>
 let ultimosIds = "";
@@ -429,7 +553,7 @@ function cambiarVista(vista) {
     document.getElementById('vista-' + id).hidden =
       id === 'dashboard-contenido' ? vista !== 'dashboard' : id !== vista;
   }
-  document.querySelectorAll('.navegacion button').forEach(b =>
+  document.querySelectorAll('.navegacion button[data-vista]').forEach(b =>
     b.setAttribute('aria-selected', String(b.dataset.vista === vista)));
 }
 async function compararLaboratorio() {
@@ -440,28 +564,141 @@ async function compararLaboratorio() {
   }
   try {
     const r = await fetch('/laboratorio/k', {method:'POST',
-      headers:{'Content-Type':'application/json'}, body:JSON.stringify({k:Number(campo.value)})});
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify({k:Number(campo.value), escenario:document.getElementById('lab-escenario').value})});
     const datos = await r.json();
     if (!r.ok) { salida.textContent = datos.error; return; }
     const descripcion = x => x.confirmado ? 'Incidente confirmado' : 'Sin confirmación';
     salida.innerHTML = '';
-    const titulo = document.createElement('p'); titulo.textContent = datos.escenario;
+    const titulo = document.createElement('p'); titulo.textContent = datos.escenario + '. Referencia simulada: ' + datos.verdad;
     const tabla = document.createElement('div'); tabla.className = 'comparacion';
     for (const [etiqueta, x] of [['Base', datos.base], ['Tu configuración', datos.comparacion]]) {
       const tarjeta = document.createElement('div');
       tarjeta.textContent = `${etiqueta}: K=${x.k}. ${descripcion(x)}. ` +
-        x.frames.map(f => `Fotograma ${f.frame}: ${f.confirmado ? 'confirma' : 'no confirma'}`).join('; ');
+        x.frames.map(f => `Fotograma ${f.frame}: ${f.observacion}; ${f.confirmado ? 'confirma ' + f.clases.join(', ') : 'no confirma'}`).join('; ');
       tabla.appendChild(tarjeta);
     }
     const explicacion = document.createElement('p');
-    explicacion.textContent = `Con dos detecciones consecutivas, K=${datos.comparacion.k} ` +
-      (datos.comparacion.confirmado ? 'alcanza la confirmación.' : 'no alcanza la confirmación.');
+    explicacion.textContent = datos.analisis;
     salida.append(titulo, tabla, explicacion);
   } catch (err) { salida.textContent = 'No se pudo ejecutar la comparación.'; }
 }
 function restablecerLaboratorio() {
   document.getElementById('lab-k').value = 3;
+  document.getElementById('lab-escenario').value = 'persistente';
   document.getElementById('lab-resultado').textContent = '';
+}
+async function demostrarCooldown(boton) {
+  const salida = document.getElementById('lab-cooldown');
+  boton.disabled = true;
+  salida.textContent = 'Ejecutando…';
+  try {
+    const respuesta = await fetch('/laboratorio/cooldown', {method:'POST'});
+    if (!respuesta.ok) throw new Error('No se pudo ejecutar');
+    const datos = await respuesta.json();
+    salida.replaceChildren();
+    for (const r of datos.resultados) {
+      const linea = document.createElement('p');
+      linea.textContent = `${r.caso} · ${r.ok ? 'Pasó' : 'No pasó'} · ${r.espera_s} s entre confirmaciones ` +
+        `(límite ${datos.cooldown_s} s): ${r.alertas} en el historial; ` +
+        `segunda alerta ${r.segunda_emitida ? 'emitida' : 'no emitida'}.`;
+      salida.appendChild(linea);
+    }
+  } catch {
+    salida.textContent = 'No se pudo comparar las reincidencias. Intenta de nuevo.';
+  } finally {
+    boton.disabled = false;
+  }
+}
+const casosRobustez = [...document.querySelectorAll('#lab-casos li')];
+const estadoRobustez = document.getElementById('lab-robustez-estado');
+const controlesRobustez = [...document.querySelectorAll('.lab-robustez button')];
+const monitorLab = {
+  titulo: document.getElementById('lab-monitor-titulo'),
+  pantalla: document.getElementById('lab-pantalla'),
+  imagen: document.getElementById('lab-fotograma'),
+  centro: document.getElementById('lab-centro'),
+  senal: document.getElementById('lab-senal'),
+  progreso: document.getElementById('lab-progreso'),
+  paso: document.getElementById('lab-paso')
+};
+const pausaLab = ms => new Promise(resolve => setTimeout(resolve, ms));
+function pintarMonitor(titulo, vista, centro, senal, paso, avance = 0, jpg = '') {
+  monitorLab.titulo.textContent = titulo;
+  monitorLab.pantalla.dataset.vista = vista;
+  monitorLab.centro.textContent = centro;
+  monitorLab.centro.hidden = !centro;
+  monitorLab.senal.textContent = senal;
+  monitorLab.paso.textContent = paso;
+  monitorLab.progreso.value = avance;
+  const fuente = jpg ? `data:image/jpeg;base64,${jpg}` : '';
+  if (fuente && monitorLab.imagen.getAttribute('src') !== fuente) monitorLab.imagen.src = fuente;
+  monitorLab.imagen.hidden = !fuente;
+}
+for (const fila of casosRobustez) {
+  const texto = fila.querySelector('p');
+  fila.dataset.pendiente = texto.textContent;
+  fila.querySelector('button').addEventListener('click', () => ejecutarRobustez(false, fila));
+}
+function limpiarRobustez() {
+  for (const fila of casosRobustez) {
+    delete fila.dataset.estado;
+    delete fila.dataset.seleccionado;
+    fila.querySelector('p').textContent = fila.dataset.pendiente;
+  }
+  estadoRobustez.textContent = '0 de 5 casos ejecutados.';
+  pintarMonitor('Monitor de prueba · Sin ejecutar', '', 'Selecciona una prueba',
+    'Señal simulada · no es la webcam', 'Aquí se reproducen la entrada y la respuesta registrada por el agente.');
+}
+async function ejecutarRobustez(secuencia, seleccionada) {
+  const pendiente = casosRobustez.find(fila => !fila.dataset.estado);
+  if (!secuencia && !seleccionada && !pendiente) {
+    estadoRobustez.textContent = 'Secuencia terminada. Limpia los resultados o repite un caso.';
+    return;
+  }
+  if (secuencia) limpiarRobustez();
+  controlesRobustez.forEach(boton => boton.disabled = true);
+  try {
+    for (const fila of (secuencia ? casosRobustez : [seleccionada || pendiente])) {
+      const texto = fila.querySelector('p');
+      const titulo = fila.querySelector('button').textContent;
+      casosRobustez.forEach(caso => caso.toggleAttribute('data-seleccionado', caso === fila));
+      fila.dataset.estado = 'ejecutando';
+      texto.textContent = 'Ejecutando…';
+      estadoRobustez.textContent = `Ejecutando ${fila.dataset.caso}…`;
+      pintarMonitor(titulo, '', 'Ejecutando prueba…', 'Simulación aislada', 'Esperando resultados del agente.');
+      try {
+        const respuesta = await fetch(`/laboratorio/robustez/${fila.dataset.caso}`, {method:'POST'});
+        const datos = await respuesta.json();
+        if (respuesta.ok) {
+          for (const [indice, paso] of datos.pasos.entries()) {
+            const jpg = paso.vista === 'fotograma' ? datos.fotograma_jpeg : '';
+            const senal = (paso.entrada || 'Simulación aislada') + (paso.deteccion ? ' · Sin casco' : '');
+            pintarMonitor(titulo, paso.vista, jpg ? '' : paso.entrada || paso.titulo,
+              senal, `${paso.titulo} — ${paso.texto}`, (indice + 1) / datos.pasos.length, jpg);
+            await pausaLab(620);
+          }
+        }
+        fila.dataset.estado = respuesta.ok && datos.ok ? 'ok' : 'fallo';
+        texto.textContent = `${fila.dataset.estado === 'ok' ? 'Pasó' : 'No pasó'} · ${datos.detalle || datos.error}`;
+        if (respuesta.ok) {
+          monitorLab.paso.textContent = texto.textContent;
+          monitorLab.titulo.textContent = `${titulo} · ${datos.ok ? 'Pasó' : 'No pasó'}`;
+        } else {
+          pintarMonitor(titulo, '', 'Prueba no disponible', 'Simulación aislada', datos.error);
+        }
+      } catch {
+        fila.dataset.estado = 'fallo';
+        texto.textContent = 'No se pudo ejecutar el caso. Comprueba la conexión con el panel.';
+        pintarMonitor(titulo, '', 'No se pudo ejecutar el caso', 'Simulación aislada', texto.textContent);
+      }
+      if (secuencia && fila !== casosRobustez.at(-1)) await pausaLab(1500);
+    }
+    const pasan = casosRobustez.filter(fila => fila.dataset.estado === 'ok').length;
+    const fallan = casosRobustez.filter(fila => fila.dataset.estado === 'fallo').length;
+    estadoRobustez.textContent = `${pasan + fallan} de 5 ejecutados · ${pasan} pasaron · ${fallan} no pasaron.`;
+  } finally {
+    controlesRobustez.forEach(boton => boton.disabled = false);
+  }
 }
 function actualizarIdentidad(b) {
   const tarjeta = document.getElementById('identidad-overlay');
@@ -494,12 +731,9 @@ function actualizarBotonWA(activo, modo) {
   const deshabilitado = modo === 'DESHABILITADO';
   b.disabled = deshabilitado;
   document.getElementById('btn-alerta').disabled = deshabilitado;
-  if (deshabilitado) {
-    b.textContent = 'WhatsApp deshabilitado';
-    return;
-  }
-  b.textContent = activo ? '⏸️ Pausar WhatsApp' : '▶️ Reanudar WhatsApp';
-  b.classList.toggle('apagado', !activo);
+  b.setAttribute('aria-pressed', String(!deshabilitado && activo));
+  b.title = deshabilitado ? 'WhatsApp deshabilitado. Inicia el panel con --con-whatsapp.'
+    : `${activo ? 'Pausar' : 'Reanudar'} WhatsApp${modo === 'DRY-RUN' ? ' (modo de prueba)' : ''}`;
 }
 
 async function toggleWA() {
@@ -516,7 +750,7 @@ async function alertaManual() {
   try {
     const r = await fetch('/alerta/manual', {method:'POST'});
     const e = await r.json();
-    b.textContent = e.ok ? (e.faltas && e.faltas.length
+    b.textContent = e.ok ? (e.en_cola ? '⏳ En cola' : e.faltas && e.faltas.length
         ? '✅ Enviada (' + e.faltas.join(', ') + ')'
         : '✅ Enviada (sin faltas)')
       : '⚠️ ' + (e.detalle || 'sin enviar');
@@ -699,8 +933,10 @@ async function marcarBadge(badgeId, accion, btn) {
 }
 
 async function refrescar() {
+  if (document.hidden && document.getElementById('camara-web')) return;
   try {
     const r = await fetch('/estado');
+    if (r.status === 429 && document.getElementById('camara-web')) return;
     if (!r.ok) throw new Error('estado no disponible');
     const e = await r.json();
     actualizarIdentidad(e.qr_visible);
@@ -708,7 +944,8 @@ async function refrescar() {
     conexion.textContent = 'Panel conectado';
     conexion.classList.remove('error');
     document.getElementById('sub').textContent =
-      `zona: ${e.zona} · perfil: ${e.perfil} · modelo: ${e.modelo} · ${e.whatsapp_modo}`;
+      `zona: ${e.zona} · perfil: ${e.perfil} · modelo: ${e.modelo}` +
+      (document.body.hasAttribute('data-sin-whatsapp') ? '' : ` · ${e.whatsapp_modo}`);
     document.getElementById('estado-camara').textContent =
       e.estado_camara_mensaje || 'Reconociendo…';
     const qr = e.lector_qr;
@@ -827,6 +1064,11 @@ def credencial_registrada(badge, registro):
                 and empleado.get("id_empleado") == badge.id_empleado)
 
 
+class ActuadorSinFotos(ActuadorBase):
+    def alertar(self, incidente, frame_anotado=None, ruta_frame=None):
+        pass  # La memoria de la sesión conserva solo el incidente, sin fotos.
+
+
 def fusionar_epp_escena(anterior, observado):
     """Conserva la última evidencia por clase, sin adjudicarla a una persona."""
     resultado = dict(anterior or {})
@@ -900,16 +1142,24 @@ class ControlPresentacionQR:
 
 
 class PanelSafeSite:
-    def __init__(self, zona, device, usar_whatsapp=False, perfil="vivo"):
+    def __init__(self, zona, device, usar_whatsapp=False, perfil="vivo", *,
+                 registro=None, percepcion=None, lector_qr=None, archivo_historial=None,
+                 modo_web=False, canal_web=None):
         self.zona = zona
         self.perfil = perfil
         self.cola = queue.Queue()
-        actuadores = [ActuadorConsola()]
-        self.whatsapp_real = ActuadorWhatsApp() if usar_whatsapp else None
+        self.registro = registro if registro is not None else registro_asistencia
+        self.modo_web = modo_web
+        usar_whatsapp = usar_whatsapp and not modo_web
+        actuadores = [ActuadorSinFotos() if modo_web else ActuadorConsola()]
+        self.whatsapp_real = canal_web if modo_web else (ActuadorWhatsApp() if usar_whatsapp else None)
         self.actuador_async = None
         if usar_whatsapp:
             self.actuador_async = ActuadorWhatsAppAsync(self.cola)
             actuadores.append(self.actuador_async)
+        elif modo_web and canal_web is not None:
+            self.actuador_async = canal_web
+            actuadores.append(canal_web)
         # E33/E35: el panel corre por defecto con el perfil VIVO (umbrales
         # por clase + regla de coherencia calibrados en el piloto);
         # --perfil evaluacion reproduce el umbral global 0.15 de la suite.
@@ -919,9 +1169,18 @@ class PanelSafeSite:
                       if perfil == "vivo" else None)
         self.agente = SafeSiteAgent(device=device, actuadores=actuadores,
                                     perfil_umbrales=perfil_umbrales,
-                                    coherencia=coherencia)
+                                    coherencia=coherencia,
+                                    percepcion=percepcion, archivo_historial=archivo_historial,
+                                    guardar_frames=not modo_web or canal_web is not None,
+                                    asociar_credencial=lambda frame, ds:
+                                        asociar_credenciales(frame, ds, self.registro))
+        if modo_web:
+            self.agente.latencias_ms = collections.deque(maxlen=300)
         self.lock = threading.Lock()
         self.ultimo_frame = None          # anotado, para el stream
+        self._ultimo_frame_crudo = None    # evidencia del mismo frame para el envío manual
+        self._ultimo_frame_guardado_en = None
+        self._ultimas_filtradas = []
         self._faltas = []                 # detecciones no_* del ultimo frame
         self.latencias = collections.deque(maxlen=30)
         self.frames = 0
@@ -934,9 +1193,10 @@ class PanelSafeSite:
         self.estado_camara_mensaje = "Reconociendo…"
         self._badge_en_proceso = None   # badge_id que esta siendo procesado ahora
         # ---------- lector de badges QR (hilo separado para >=30 FPS) ----------
-        self.lector_qr = LectorBadgeQR(cooldown_segundos=2.0,
-                                       detectar_cada_n_frames=5)
-        self.lector_qr.iniciar()  # hilo separado: no bloquea el video
+        self.lector_qr = lector_qr
+        if lector_qr is None:
+            self.lector_qr = LectorBadgeQR(cooldown_segundos=2.0, detectar_cada_n_frames=5)
+            self.lector_qr.iniciar()  # hilo separado: no bloquea el video
         self.ultima_lectura = None   # LecturaBadge más reciente
         self.badges_activos = {}     # badge_id -> {"datos": dict, "ultima_deteccion": float}
         self._presentaciones_qr = ControlPresentacionQR()
@@ -954,14 +1214,26 @@ class PanelSafeSite:
         cam.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
         cam.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
         print(f"🎥 webcam abierta ({int(cam.get(3))}x{int(cam.get(4))})", flush=True)
+        try:
+            self.procesar_frames(self._frames_de_camara(cam))
+        finally:
+            cam.release()
+
+    @staticmethod
+    def _frames_de_camara(cam):
         while True:
+            ok, frame = cam.read()
+            if ok:
+                yield frame
+            else:
+                time.sleep(0.01)
+
+    def procesar_frames(self, fotogramas, *, enviar_marcas=False):
+        """Mismo ciclo operativo para OpenCV local y fotogramas del navegador."""
+        for frame in fotogramas:
             try:
                 hay_badge_activo = False
                 lectura = None
-                ok, frame = cam.read()
-                if not ok:
-                    time.sleep(0.01)
-                    continue
 
                 # ---------- lectura de badge QR (hilo separado, no bloquea) ----------
                 self.lector_qr.encolar_frame(frame)
@@ -980,17 +1252,19 @@ class PanelSafeSite:
                             bid: badge for bid, badge in self._qr_visibles.items()
                             if bid in self._presentaciones_qr._ausencias}
                     for badge in nuevos:
-                        if badge.estado_badge != "activo":
+                        if (badge.estado_badge != "activo"
+                                or not self.registro.badge_activo(badge.badge_id)
+                                or not credencial_registrada(badge, self.registro)):
                             with self.lock:
                                 self._resultado_qr[badge.badge_id] = {
                                     "ok": False, "detalle": "Credencial bloqueada"}
                             continue
                         try:
                             bid_qr = badge.badge_id
-                            if registro_asistencia.esta_dentro(bid_qr):
-                                resultado = registro_asistencia.marcar_salida(bid_qr)
+                            if self.registro.esta_dentro(bid_qr):
+                                resultado = self.registro.marcar_salida(bid_qr)
                             else:
-                                resultado = registro_asistencia.marcar_entrada(bid_qr)
+                                resultado = self.registro.marcar_entrada(bid_qr)
                             with self.lock:
                                 self._resultado_qr[bid_qr] = {
                                     "ok": bool(resultado.get("ok")),
@@ -1047,7 +1321,7 @@ class PanelSafeSite:
                     try:
                         incidentes, filtradas = self.agente.procesar_frame(
                             frame, zona=self.zona, t_stamp=time.time())
-                        anotado = self.agente.percepcion.anotar(frame, filtradas)
+                        anotado = None if enviar_marcas else self.agente.percepcion.anotar(frame, filtradas)
                         self._conteos = self._contar(filtradas)
                         self._faltas = [d for d in filtradas
                                         if d.cls_id in config.CLASES_INCUMPLIMIENTO]
@@ -1055,19 +1329,19 @@ class PanelSafeSite:
                         print(f"❌ error procesando frame YOLO: {e}", flush=True)
                         incidentes = []
                         filtradas = []
-                        anotado = frame.copy()
+                        anotado = None if enviar_marcas else frame.copy()
                         self._conteos = {}
                         self._faltas = []
                 else:
                     incidentes = []
                     filtradas = []
-                    anotado = frame.copy()
+                    anotado = None if enviar_marcas else frame.copy()
                     self._conteos = {}
                     self._faltas = []
 
                 # ---------- recuadro del QR (persiste mientras haya lectura reciente) ----------
                 lectura_dibujar = lecturas[0] if lecturas else self.ultima_lectura
-                if lectura_dibujar and lectura_dibujar.caja \
+                if not enviar_marcas and lectura_dibujar and lectura_dibujar.caja \
                         and lectura_dibujar.badge \
                         and (ahora_ts - lectura_dibujar.badge.timestamp) < 3.0:
                     x1, y1, x2, y2 = [int(v) for v in lectura_dibujar.caja]
@@ -1081,6 +1355,8 @@ class PanelSafeSite:
 
                 with self.lock:
                     self.ultimo_frame = anotado
+                    self._ultimo_frame_crudo = frame
+                    self._ultimo_frame_guardado_en = time.monotonic()
                     self._ultimas_filtradas = filtradas
 
                     # ---------- gestionar badge activo ----------
@@ -1136,9 +1412,22 @@ class PanelSafeSite:
                         "t": time.strftime("%H:%M:%S"),
                         "zona": inc.zona,
                         "faltas": f"<b>{inc.clase}</b> (conf {inc.conf_media:.0%}, "
-                                  f"{inc.frames_consecutivos} frames)",
+                                   f"{inc.frames_consecutivos} frames)",
                     })
+                if self.modo_web:
+                    if enviar_marcas:
+                        marcas = Percepcion.anotaciones(filtradas)
+                        for qr in lecturas:
+                            activo = qr.badge.estado_badge == "activo"
+                            marcas.append({"caja": list(map(int, qr.caja)),
+                                           "tipo": "qr" if activo else "qr-bloqueado",
+                                           "etiqueta": "Credencial activa" if activo else "Credencial bloqueada"})
+                        alto, ancho = frame.shape[:2]
+                        return {"ancho": ancho, "alto": alto, "marcas": marcas}
+                    return self.frame_jpeg()
             except Exception as e:
+                if self.modo_web:
+                    raise
                 print(f"❌ error en bucle de captura: {e}", flush=True)
                 time.sleep(0.1)
                 continue
@@ -1181,7 +1470,7 @@ class PanelSafeSite:
 
     def iniciar(self):
         threading.Thread(target=self._capturar, daemon=True).start()
-        if self.whatsapp_real is not None:
+        if self.whatsapp_real is not None and not self.modo_web:
             threading.Thread(target=self._enviar_whatsapp, daemon=True).start()
 
     # ---------- endpoints ----------
@@ -1213,10 +1502,16 @@ class PanelSafeSite:
         explícita (forzar=True: bypass de pausa y de límites anti-spam)."""
         if self.whatsapp_real is None:
             return {"ok": False,
-                    "detalle": "panel iniciado con --sin-whatsapp"}
+                    "detalle": "WhatsApp deshabilitado; inicia el panel con --con-whatsapp"}
         with self.lock:
-            faltas = list(self._faltas)
+            filtradas = list(self._ultimas_filtradas)
             frame = self.ultimo_frame
+            crudo = self._ultimo_frame_crudo
+            guardado_en = self._ultimo_frame_guardado_en
+        if guardado_en is None or time.monotonic() - guardado_en > 3:
+            return {"ok": False, "detalle": "No hay un fotograma reciente para enviar"}
+        faltas = [d for d in filtradas if d.cls_id in config.CLASES_INCUMPLIMIENTO]
+        credenciales = asociar_credenciales(crudo, filtradas, self.registro) if faltas else {}
         frame = frame.copy() if frame is not None else None
         ahora = time.time()
         # deduplicar por clase (dos personas sin casco = 1 falta en el msg)
@@ -1228,16 +1523,19 @@ class PanelSafeSite:
             Incidente(zona=self.zona, clase_id=d.cls_id, clase=d.nombre,
                       conf_media=d.conf, frames_consecutivos=0,
                       t_confirmacion=ahora, t_inicio_deteccion=ahora,
-                      origen_ultimo_frame="manual")
+                      origen_ultimo_frame="manual", credencial=credenciales.get(d.cls_id))
             for d in sorted(por_clase.values(), key=lambda x: x.cls_id)]
         if incidentes:
+            if frame is None and self.modo_web:
+                frame = self.agente.percepcion.anotar(crudo, filtradas)
             wamid = self.whatsapp_real.alertar_lote(
                 incidentes, frame_anotado=frame, forzar=True)
             return {"ok": bool(wamid),
+                    "en_cola": bool(wamid and self.modo_web),
                     "faltas": [i.clase for i in incidentes],
                     "detalle": None if wamid else "envío falló (ver consola)"}
         # sin faltas actuales: mensaje de estado de prueba del canal
-        if self.whatsapp_real.modo != "ENVIO-REAL":
+        if self.whatsapp_real.modo not in ("ENVIO-REAL", "ENVIO-EN-COLA"):
             print("📲 WhatsApp[DRY-RUN] manual: zona sin incumplimientos",
                   flush=True)
             return {"ok": True, "faltas": [], "detalle": "dry-run"}
@@ -1247,7 +1545,7 @@ class PanelSafeSite:
                 f"✅ SafeSite — {hora}\n\nZona {self.zona}: sin "
                 f"incumplimientos en el último fotograma (prueba manual "
                 f"del canal desde el panel).")
-            return {"ok": True, "faltas": [], "detalle": None}
+            return {"ok": True, "en_cola": self.modo_web, "faltas": [], "detalle": None}
         except Exception as e:
             print(f"❌ WhatsApp manual: {e}", flush=True)
             return {"ok": False, "faltas": [], "detalle": str(e)[:80]}
@@ -1263,7 +1561,7 @@ class PanelSafeSite:
                 qr_visible = {
                     "nombre": badge.nombre, "puesto": badge.puesto,
                     "qr_imagen": badge.qr_imagen,
-                    "registrado": credencial_registrada(badge, registro_asistencia),
+                    "registrado": credencial_registrada(badge, self.registro),
                     "marcacion": self._resultado_qr.get(badge.badge_id, {
                         "ok": False, "detalle": "Marcación pendiente"}),
                     "epp": self._estado_epp(
@@ -1284,7 +1582,7 @@ class PanelSafeSite:
         diagnostico_qr["invalido_reciente"] = ahora - diagnostico_qr["ultimo_invalido"] < 5
         diagnostico_qr["analisis_atrasado"] = ahora - diagnostico_qr["ultimo_analisis"] > 10
         # Alertas de jornada sin salida
-        alertas_jornada = registro_asistencia.obtener_jornadas_sin_salida()
+        alertas_jornada = self.registro.obtener_jornadas_sin_salida()
         return {
             "zona": self.zona,
             "perfil": self.perfil,
@@ -1302,7 +1600,7 @@ class PanelSafeSite:
             "badge": badges_lista[0] if badges_lista else None,
             "qr_visible": qr_visible,
             "lector_qr": diagnostico_qr,
-            "asistencia": registro_asistencia.resumen_panel(),
+            "asistencia": self.registro.resumen_panel(),
             "alertas_jornada": alertas_jornada,
             # ---------- maquina de estados de la camara ----------
             "estado_camara": self.estado_camara,
@@ -1323,8 +1621,8 @@ class PanelSafeSite:
                     datos["tiempo_deteccion"] = d["ultima_deteccion"]
                     badges_lista.append(datos)
             for datos in badges_lista:
-                empleado = registro_asistencia.empleado_por_badge(datos["badge_id"])
-                datos["dentro"] = (registro_asistencia.esta_dentro(datos["badge_id"])
+                empleado = self.registro.empleado_por_badge(datos["badge_id"])
+                datos["dentro"] = (self.registro.esta_dentro(datos["badge_id"])
                                    if empleado else None)
             return badges_lista
         except Exception as e:
@@ -1333,27 +1631,29 @@ class PanelSafeSite:
 
     def badge_jornada_alertas(self):
         """Devuelve alertas de empleados que excedieron la jornada sin salir."""
-        return registro_asistencia.obtener_jornadas_sin_salida()
+        return self.registro.obtener_jornadas_sin_salida()
 
     def badge_salida_forzada(self, badge_id):
         """El administrador forza la salida de un empleado que excedió la jornada."""
-        return registro_asistencia.cancelar_nomina_por_olvido_salida(badge_id)
+        return self.registro.cancelar_nomina_por_olvido_salida(badge_id)
 
     def badge_marcar(self, badge_id, accion):
         """Marca entrada o salida de un badge (acción explícita desde el panel)."""
+        if not self.registro.badge_activo(badge_id):
+            return {"ok": False, "detalle": "Credencial no registrada o bloqueada"}
         if accion == "entrada":
-            return registro_asistencia.marcar_entrada(badge_id)
+            return self.registro.marcar_entrada(badge_id)
         if accion == "salida":
-            return registro_asistencia.marcar_salida(badge_id)
+            return self.registro.marcar_salida(badge_id)
         return {"ok": False, "detalle": "acción inválida"}
 
     def badge_resumen(self, badge_id):
         """Resumen completo de un badge (estado, horas, valor a pagar)."""
-        return registro_asistencia.resumen_empleado(badge_id)
+        return self.registro.resumen_empleado(badge_id)
 
     def badge_todos(self):
         """Listado de todos los empleados con su estado actual."""
-        return registro_asistencia.listar_todos()
+        return self.registro.listar_todos()
 
 
 def main():
@@ -1373,15 +1673,56 @@ def main():
     panel = PanelSafeSite(args.zona, args.device,
                           usar_whatsapp=args.con_whatsapp,
                           perfil=args.perfil)
-    app = Flask(__name__)
     logging.getLogger("werkzeug").addFilter(FiltroConsultasPeriodicas())
+    app = crear_app(panel)
+    panel.iniciar()
+    modo_wa = (panel.whatsapp_real.modo if panel.whatsapp_real
+               else "DESHABILITADO")
+    print(f"🖥️  panel en http://localhost:{args.port} | zona: {args.zona} | "
+          f"perfil: {args.perfil} | device: {args.device} | "
+          f"WhatsApp: {modo_wa}", flush=True)
+    app.run(host="127.0.0.1", port=args.port, threaded=True,
+            use_reloader=False, debug=False)
+
+
+def crear_app(panel, *, modo_web=False, percepcion_lab=None, mostrar_whatsapp=True):
+    app = Flask(__name__)
+    bloqueo_robustez = threading.Lock()
+
+    def actual():
+        return g.panel_web if modo_web else panel
 
     @app.route("/")
     def indice():
+        if modo_web:
+            pagina = PAGINA if mostrar_whatsapp else PAGINA.replace("<body>", "<body data-sin-whatsapp>")
+            return (pagina.replace('<img class="video" src="/video" alt="video en vivo">',
+                                   '<video class="video" id="video-web" aria-label="Vista en vivo" '
+                                   'muted playsinline hidden></video>'
+                                   '<svg id="marcas-web" preserveAspectRatio="xMidYMid meet" '
+                                   'aria-hidden="true"></svg>')
+                    .replace('<div class="video-container">',
+                             '<div class="controles"><button class="boton" id="camara-web" '
+                             'type="button">Activar cámara</button><span id="camara-web-estado" '
+                             'role="status">Enciende tu cámara para analizar EPP y leer los QR.'
+                             '</span></div><div class="video-container">')
+                    .replace('</script></div></body>',
+                             '</script><script src="/static/camara_web.js" defer></script></div></body>'))
         return PAGINA
+
+    @app.get("/favicon.ico")
+    def favicon():
+        return Response(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+            '<rect width="32" height="32" rx="6" fill="#202b2b"/>'
+            '<path d="M22 10c-2-3-12-3-12 2 0 4 12 3 12 8 0 5-10 5-13 2" '
+            'fill="none" stroke="#f2d2aa" stroke-width="3" stroke-linecap="round"/></svg>',
+            mimetype="image/svg+xml")
 
     @app.route("/video")
     def video():
+        if modo_web:
+            return "", 404
         def flujo():
             while True:
                 jpeg = panel.frame_jpeg()
@@ -1394,62 +1735,83 @@ def main():
 
     @app.route("/estado")
     def estado():
-        return jsonify(panel.estado())
+        return jsonify(actual().estado())
 
     @app.route("/laboratorio/k", methods=["POST"])
     def laboratorio_k():
         try:
-            return jsonify(comparar_k((request.get_json(silent=True) or {}).get("k")))
+            datos = request.get_json(silent=True) or {}
+            return jsonify(comparar_k(datos.get("k"), datos.get("escenario")))
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
 
+    @app.post("/laboratorio/robustez/<caso>")
+    def laboratorio_robustez(caso):
+        if not bloqueo_robustez.acquire(blocking=False):
+            return jsonify(error="Ya hay una prueba de robustez en ejecución."), 409
+        try:
+            return jsonify(probar_robustez(caso, percepcion=percepcion_lab) if modo_web
+                           else probar_robustez(caso))
+        except ValueError:
+            return jsonify(error="Caso de robustez desconocido."), 404
+        except FileNotFoundError:
+            return jsonify(error="Falta el checkpoint para ejecutar el caso con YOLO."), 503
+        except Exception:
+            app.logger.exception("Error al ejecutar prueba de robustez")
+            return jsonify(error="El caso terminó con un error inesperado. Revisa la consola."), 500
+        finally:
+            bloqueo_robustez.release()
+
+    @app.post("/laboratorio/cooldown")
+    def laboratorio_cooldown():
+        return jsonify(comparar_cooldown())
+
+    @app.get("/badges/plantilla")
+    def descargar_badges():
+        return send_file(hoja_badges_demo(), mimetype="application/pdf",
+                         as_attachment=True, download_name="safesite-2-badges-a4.pdf")
+
     @app.route("/whatsapp/toggle", methods=["POST"])
     def whatsapp_toggle():
-        nuevo = panel.toggle_whatsapp()
+        panel_actual = actual()
+        nuevo = panel_actual.toggle_whatsapp()
         return jsonify({
             "whatsapp_activo": nuevo,
-            "whatsapp_modo": (panel.whatsapp_real.modo
-                              if panel.whatsapp_real else "DESHABILITADO"),
+            "whatsapp_modo": (panel_actual.whatsapp_real.modo
+                              if panel_actual.whatsapp_real else "DESHABILITADO"),
         })
 
     @app.route("/alerta/manual", methods=["POST"])
     def alerta_manual():
-        return jsonify(panel.enviar_alerta_manual())
+        return jsonify(actual().enviar_alerta_manual())
 
     # ---------- rutas de badges v2 ----------
     @app.route("/badge/estado")
     def badge_estado():
-        return jsonify(panel.badge_estado())
+        return jsonify(actual().badge_estado())
 
     @app.route("/badge/marcar/<badge_id>/<accion>", methods=["POST"])
     def badge_marcar(badge_id, accion):
-        return jsonify(panel.badge_marcar(badge_id, accion))
+        return jsonify(actual().badge_marcar(badge_id, accion))
 
     @app.route("/badge/resumen/<badge_id>")
     def badge_resumen(badge_id):
-        return jsonify(panel.badge_resumen(badge_id))
+        return jsonify(actual().badge_resumen(badge_id))
 
     @app.route("/badge/todos")
     def badge_todos():
-        return jsonify(panel.badge_todos())
+        return jsonify(actual().badge_todos())
 
     # ---------- rutas de jornada y salida forzada ----------
     @app.route("/badge/jornada-alertas")
     def badge_jornada_alertas():
-        return jsonify(panel.badge_jornada_alertas())
+        return jsonify(actual().badge_jornada_alertas())
 
     @app.route("/badge/salida-forzada/<badge_id>", methods=["POST"])
     def badge_salida_forzada(badge_id):
-        return jsonify(panel.badge_salida_forzada(badge_id))
+        return jsonify(actual().badge_salida_forzada(badge_id))
 
-    panel.iniciar()
-    modo_wa = (panel.whatsapp_real.modo if panel.whatsapp_real
-               else "DESHABILITADO")
-    print(f"🖥️  panel en http://localhost:{args.port} | zona: {args.zona} | "
-          f"perfil: {args.perfil} | device: {args.device} | "
-          f"WhatsApp: {modo_wa}", flush=True)
-    app.run(host="127.0.0.1", port=args.port, threaded=True,
-            use_reloader=False, debug=False)
+    return app
 
 
 if __name__ == "__main__":

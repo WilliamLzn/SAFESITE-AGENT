@@ -12,6 +12,12 @@ Uso (desde la raiz del proyecto):
 import argparse
 import json
 import os
+import sys
+from pathlib import Path
+
+# El script también se ejecuta directamente desde src/entrenamiento.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from src.safesite.huella import argumentos_huella, validar_huella, crear_directorio, medir_etapa
 
 from ultralytics import YOLO
 
@@ -77,29 +83,36 @@ def main():
                         help="jitter de brillo (V) del HSV augmentation "
                              "(default ultralytics 0.4; Fase 2 usa 0.5 por "
                              "las imagenes oscuras del EDA F9)")
+    argumentos_huella(parser)
     args = parser.parse_args()
+    validar_huella(args, parser)
 
     run_dir = os.path.join(BASE, "runs", "safesite", args.name)
     if os.path.exists(run_dir):
         raise SystemExit(f"El run '{run_dir}' ya existe. Usa --name <nuevo_nombre>.")
 
+    huella_dir = crear_directorio(args.huella_directorio, "entrenamiento") if args.medir_huella else None
+    if huella_dir:
+        print(f"Mediciones de huella: {huella_dir}")
+    contexto = {"run": args.name, "semilla": SEED, "config": vars(args)}
     model = YOLO(args.model)
-    model.train(
-        data=args.data,
-        hsv_v=args.hsv_v,
-        epochs=args.epochs,
-        patience=args.patience,
-        imgsz=args.imgsz,
-        batch=args.batch,
-        seed=SEED,
-        device=args.device,
-        workers=args.workers,
-        project=os.path.join(BASE, "runs", "safesite"),
-        name=args.name,
-        val=True,
-        plots=True,
-        verbose=True,
-    )
+    with medir_etapa(args, huella_dir, "entrenamiento", contexto):
+        model.train(
+            data=args.data,
+            hsv_v=args.hsv_v,
+            epochs=args.epochs,
+            patience=args.patience,
+            imgsz=args.imgsz,
+            batch=args.batch,
+            seed=SEED,
+            device=args.device,
+            workers=args.workers,
+            project=os.path.join(BASE, "runs", "safesite"),
+            name=args.name,
+            val=True,
+            plots=True,
+            verbose=True,
+        )
 
     best = getattr(model.trainer, "best", None)
     print(f"\nCheckpoint best: {best}")
@@ -110,7 +123,8 @@ def main():
                "config": vars(args)}
     for split in ("val", "test"):
         print(f"\n===== Evaluacion en split {split.upper()} =====")
-        metricas = mejor.val(data=args.data, split=split, plots=False)
+        with medir_etapa(args, huella_dir, f"evaluacion_{split}", contexto):
+            metricas = mejor.val(data=args.data, split=split, plots=False)
         resumen[split] = extraer_metricas(metricas)
         print(json.dumps(resumen[split], ensure_ascii=False, indent=2))
 

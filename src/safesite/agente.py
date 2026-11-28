@@ -17,14 +17,17 @@ from .actuarios import ActuadorConsola, ActuadorWhatsApp
 class SafeSiteAgent:
     def __init__(self, ruta_modelo=None, device=None,
                  actuadores=None, cooldown_s=None, guardar_frames=True,
-                 perfil_umbrales=None, coherencia=None):
+                 perfil_umbrales=None, coherencia=None, percepcion=None,
+                 archivo_historial=None, asociar_credencial=None):
         self.perfil_umbrales = perfil_umbrales   # E33: None=evaluacion | dict=vivo
         self.coherencia = coherencia             # E35: regla por persona (vivo)
-        self.percepcion = Percepcion(ruta_modelo=ruta_modelo, device=device)
+        self.percepcion = (percepcion if percepcion is not None
+                           else Percepcion(ruta_modelo=ruta_modelo, device=device))
         self.razonamiento = Razonamiento(
             umbrales_incumplimiento=perfil_umbrales, coherencia=coherencia)
-        self.memoria = Memoria(cooldown_s=cooldown_s)
+        self.memoria = Memoria(cooldown_s=cooldown_s, archivo_historial=archivo_historial)
         self.guardar_frames = guardar_frames
+        self.asociar_credencial = asociar_credencial
         self.actuadores = actuadores or [ActuadorConsola(), ActuadorWhatsApp()]
         self.latencias_ms = []       # metrica: tiempo end-to-end por frame
         self.alertas_emitidas = 0
@@ -42,7 +45,8 @@ class SafeSiteAgent:
         self.razonamiento = Razonamiento(
             umbrales_incumplimiento=self.perfil_umbrales,
             coherencia=self.coherencia)
-        self.memoria = Memoria()
+        self.memoria = Memoria(cooldown_s=self.memoria.cooldown,
+                               archivo_historial=self.memoria.archivo)
         self.latencias_ms.clear()
         self.alertas_emitidas = 0
         self.alertas_bloqueadas_cooldown = 0
@@ -95,6 +99,10 @@ class SafeSiteAgent:
                   if self.memoria.debe_alertar(inc, t_stamp)]
         self.alertas_bloqueadas_cooldown += len(incidentes) - len(nuevos)
         if nuevos:
+            if self.asociar_credencial:
+                credenciales = self.asociar_credencial(frame, filtradas)
+                for inc in nuevos:
+                    inc.credencial = credenciales.get(inc.clase_id)
             frame_anotado = None
             if self.guardar_frames:
                 frame_anotado = self.percepcion.anotar(frame, filtradas)

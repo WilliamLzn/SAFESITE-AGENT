@@ -26,3 +26,14 @@ def test_confirmacion_en_primer_frame():
 def test_rechaza_k_invalido(valor):
     with pytest.raises(ValueError):
         comparar_k(valor)
+
+
+def test_escenarios_muestran_limites_de_la_regla_real():
+    assert comparar_k(1, "breve")["comparacion"]["confirmado"]
+    assert not comparar_k(3, "breve")["comparacion"]["confirmado"]
+    assert not comparar_k(3, "oclusion")["comparacion"]["confirmado"]
+    assert comparar_k(2, "oclusion")["comparacion"]["confirmado"]
+    equivocada = comparar_k(3, "clase")["comparacion"]
+    assert equivocada["frames"][2]["clases"] == ["no_boots"]
+    with pytest.raises(ValueError):
+        comparar_k(3, "inexistente")

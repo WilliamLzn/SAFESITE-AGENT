@@ -4,6 +4,58 @@
 
 ---
 
+## Sesión 2026-11-27 — Serie ampliada de huella
+
+- **Estado:** completada: 10 de 10 corridas válidas, 50.000 frames procesados y cero fallidos. No se reentrenó ni modificó el dataset.
+- **Protocolo:** 10 procesos independientes; 5.000 frames y 50 de calentamiento por proceso; semilla 42; mismo checkpoint, imágenes, GPU y factor que la serie exploratoria. Reportar esta serie por separado de las tres corridas anteriores de 1.000 frames.
+- **Comando exacto (PowerShell):**
+
+  ```powershell
+  for ($i = 1; $i -le 10; $i++) { Write-Output "Inicio corrida $i de 10"; & .venv\Scripts\python.exe -m src.safesite.benchmark_huella --imagenes dataset_v2/images/val --modelo runs/safesite/tuned_v2_s/weights/best.pt --device 0 --frames 5000 --calentamiento 50 --semilla 42 --medir-huella --huella-pais COL --huella-factor 186.81 --huella-fuente "Ember 2025 via Our World in Data y CodeCarbon, Colombia"; if ($LASTEXITCODE -ne 0) { Write-Output "Corrida $i fallida; serie detenida."; exit $LASTEXITCODE } }; Write-Output 'Serie completada: 10 corridas.'
+  ```
+
+- **Resultados:** media 57,78 FPS (desviación estándar muestral 1,86; rango 53,82–59,08); energía media 0,000291695 kWh/1.000 frames (desviación 0,000004173); emisiones medias 0,054491 gCO₂e/1.000 frames (desviación 0,000780; rango 0,053666–0,056054). Duración del bucle 84,63–92,90 s. IC t del 95 % de la media de emisiones: 0,053934–0,055049 gCO₂e/1.000 frames, orientativo por tratarse de procesos consecutivos en el mismo equipo; no incluye error sistemático.
+- **Trazabilidad:** archivos `inferencia_agente.{json,csv}` en `runs/huella/benchmark_20261127T162745Z_fd386cee/` hasta `benchmark_20261127T164257Z_1483e266/`, diez directorios consecutivos. Python 3.14.6, CodeCarbon 3.3.3, torch 2.14.1+cu130 y ultralytics 8.4.176. RTX 4050 Laptop y Ryzen 7 7435HS; CPU Windows EMI, GPU NVML y RAM modelada; modo máquina, factor 186,81 gCO₂e/kWh.
+- **Limitaciones:** CodeCarbon mostró lecturas iniciales de potencia GPU anómalas de 682–825 W en algunas corridas, asociadas a una energía inicial registrada de aproximadamente 0,000002–0,000004 kWh; causa no determinada. Se conservaron todas las corridas, sin corregir lecturas, por lo que el resultado energético es estimativo y debe revisarse la instrumentación antes de afirmar exactitud. La advertencia de CodeCarbon sobre permitir múltiples instancias no demuestra por sí sola que hubiera otra activa. El costo monetario no se calculó por falta de tarifa. No incluye webcam, panel ni WhatsApp.
+
+## Sesión 2026-11-26 — Integración de huella y costo computacional
+
+- **Acción:** integración optativa de CodeCarbon en entrenamiento y evaluaciones separadas; benchmark reproducible del agente con actuador nulo, sin WhatsApp, y documentación metodológica en `Documentation/HUELLA_Y_COSTO_COMPUTACIONAL.md`.
+- **Instalación:** `.venv\Scripts\python.exe -m pip install -r requirements-huella.txt`. Versiones verificadas: Python 3.14.6, CodeCarbon 3.3.3, torch 2.14.1+cu130, ultralytics 8.4.176, numpy 2.5.4 y OpenCV 5.0.0.93.
+- **Pruebas:** `.venv\Scripts\python.exe -m pytest tests -q` → 47 aprobadas; `.venv\Scripts\python.exe -m compileall -q src\safesite\huella.py src\safesite\benchmark_huella.py src\entrenamiento\entrenar_baseline.py` → correcto. Semilla del benchmark: 42; pruebas con datos simulados, sin entrenamiento.
+- **Verificación técnica real, no resultado ambiental:** PowerShell, desde la raíz:
+
+  ```powershell
+  @'
+  from argparse import Namespace
+  from src.safesite.huella import medir_etapa, crear_directorio
+  a = Namespace(medir_huella=True, huella_pais='USA', huella_factor=400.0, huella_fuente='FACTOR FICTICIO - prueba tecnica', huella_tarifa=None, huella_moneda=None)
+  d = crear_directorio('runs/huella', 'prueba_tecnica_factor_ficticio')
+  with medir_etapa(a, d, 'smoke'):
+      sum(i*i for i in range(10000000))
+  print('RESULTADO', d)
+  '@ | .venv\Scripts\python.exe -
+  ```
+
+  CPU detectada vía Windows EMI, GPU RTX 4050 vía NVML y RAM modelada; CSV/JSON generados en `runs/huella/prueba_tecnica_factor_ficticio_20261127T024629Z_4f5ded65/`. La carga sintética duró menos de un segundo y usó país y factor ficticios: **sus cifras no describen la huella de SafeSite ni son apropiadas para las slides**. Sin muestreo/semilla aplicable.
+- **Actualización:** el usuario confirmó que checkpoint y `dataset_v2/` estaban disponibles y ejecutó las mediciones siguientes. Los entrenamientos históricos siguen sin medición.
+
+### Mediciones ejecutadas por el usuario
+
+**Fecha local:** 26-11-2026. Windows 11, Ryzen 7 7435HS, RTX 4050 Laptop, 23,692 GB RAM; Python 3.14.6, CodeCarbon 3.3.3, torch 2.14.1+cu130, ultralytics 8.4.176, numpy 2.5.4, OpenCV 5.0.0.93. Factor nacional Colombia 2025: 186,81 gCO₂e/kWh, Ember/Our World in Data vía base CodeCarbon; modo máquina, PUE 1. Estimaciones operativas, no huella completa.
+
+```powershell
+.venv\Scripts\python.exe -m src.safesite.benchmark_huella --imagenes dataset_v2/images/val --modelo runs/safesite/tuned_v2_s/weights/best.pt --device 0 --frames 1000 --calentamiento 10 --semilla 42 --medir-huella --huella-pais COL --huella-factor 186.81 --huella-fuente "Ember 2025 via Our World in Data y CodeCarbon, Colombia"
+.venv\Scripts\python.exe src\entrenamiento\entrenar_baseline.py --name prueba_huella_1 --epochs 1 --device 0 --workers 0 --medir-huella --huella-pais COL --huella-factor 186.81 --huella-fuente "Ember 2025 via Our World in Data y CodeCarbon, Colombia"
+```
+
+- **Benchmark tuned_v2_s, primera corrida:** 1.000 frames, semilla 42, cero fallidos, 21,67 s, 46,14 FPS, latencia media 21,7 ms, 0,000423933 kWh y 0,079195 gCO₂e estimados. Fuente: `runs/huella/benchmark_20261127T025317Z_b2577fcf/inferencia_agente.{json,csv}`. Actuador nulo, imágenes en memoria, sin webcam, panel ni WhatsApp. No se emitieron alertas durante esta carga.
+- **Dos repeticiones del benchmark:** el usuario repitió el mismo comando anterior dos veces con semilla 42. `runs/huella/benchmark_20261127T030056Z_0ad10d96/inferencia_agente.{json,csv}`: 17,80 s, 56,17 FPS, 0,000305718 kWh, 0,057111 gCO₂e. `runs/huella/benchmark_20261127T030246Z_ef8b767d/inferencia_agente.{json,csv}`: 17,79 s, 56,20 FPS, 0,000309315 kWh, 0,057783 gCO₂e. Ambas procesaron 1.000 frames sin fallos ni alertas. Promedios de las tres corridas: 52,84 FPS, 0,000346322 kWh y 0,064696 gCO₂e por 1.000 frames; rango de emisiones 0,057111–0,079195 gCO₂e. La primera corrida fue más lenta; no se estableció la causa. Cada corrida dura menos de 22 s: estimaciones preliminares, no extrapolar a servicio real sin medición específica.
+- **Prueba YOLOv8n de una época:** semilla 42, 65,42 s, 0,000926876 kWh y 0,173150 gCO₂e en `model.train` (incluye validación interna). Evaluación posterior val: 0,000123928 kWh, 0,023151 gCO₂e; test: 0,000125362 kWh, 0,023419 gCO₂e; períodos cortos y menos fiables. Artefactos en `runs/huella/entrenamiento_20261127T025438Z_bdb1ff49/` y métricas en `eda/salidas/metricas_prueba_huella_1.json`. Este es un ensayo de instrumentación, no el entrenamiento del modelo de despliegue ni su huella histórica; no sustituye el checkpoint de producción.
+- **Calidad de la prueba:** mAP50 val 0,2624 y test 0,2797; recall en las clases `no_*` mostrado por Ultralytics 0. Una época no es suficiente para el uso operativo. Preservar test como evaluación final, no optimizar repetidamente sobre él.
+
+---
+
 ## Sesión 2026-10-13 — Instalación de skills + EDA completo
 
 **Objetivos de la sesión:** (1) instalar las skills de K-Dense elegidas, (2) ejecutar EDA sobre el dataset de fotos, (3) generar documentación (.MD, AGENTS.md, roadmap, bitácora) y definir cómo proceder con el agente.
@@ -1340,4 +1392,60 @@ $env:HF_TOKEN = "hf_xxx"   # token de https://huggingface.co/settings/tokens
 - Las tarjetas conservan la última evidencia por clase observada en la escena durante el escaneo de un único QR, sin atribución individual; se resaltan entrada o salida según el estado de asistencia.
 - Se generó una hoja A4 de prueba para `BDG-007` activa y `BDG-008` bloqueada: `.venv\Scripts\python.exe scripts\generar_prueba_marco_qr.py --reemplazar`. El QR conserva zona blanca y módulos negros; el marco oscuro queda fuera.
 - Verificación: `.venv\Scripts\python.exe -m pytest -q` → 42 pruebas aprobadas; lectura digital de la hoja con `zxing-cpp` 3.2.0 → 2 QR con los IDs y estados esperados. Sin muestreo aleatorio ni entrenamiento; no requiere semilla. Pendiente validar impresión, webcam y posibles falsas detecciones.
+
+## Verificación local de WhatsApp, laboratorio y badges (27-nov-2026)
+
+- `.venv\Scripts\python.exe -m src.safesite.diagnostico_whatsapp` → Meta aceptó la consulta del teléfono emisor y devolvió la app en la suscripción WABA. Puerto local 8000 sin servicio. No hubo mensajes reales ni cambios de configuración en Meta. Se añadió un webhook con validación de firma y respuesta `INFO`; recepción y entrega reales pendientes.
+- `.venv\Scripts\python.exe -c "from collections import Counter; from src.safesite.panel import crear_app; from src.safesite.laboratorio import PRUEBAS_ROBUSTEZ; c=crear_app(None).test_client(); resultados=Counter((s,r.status_code,r.json.get('ok')) for _ in range(5) for s in PRUEBAS_ROBUSTEZ if (r:=c.post('/laboratorio/robustez/'+s)) is not None); print(resultados); assert all(resultados[s,200,True]==5 for s in PRUEBAS_ROBUSTEZ)"` → 25/25 ejecuciones locales aprobadas. S9 usa YOLO real en CPU; S10–S13 inyectan fallas sin modificar webcam, canal real ni historial operativo.
+- `.venv\Scripts\python.exe -m pytest tests -q` → 56 aprobadas, incluidas las pruebas de firma, descarga y cooldown S6/S7. JavaScript extraído de `PAGINA` y validado con `node --check`. PDF comprobado digitalmente: una página A4 y dos QR legibles (`BDG-007` activo, `BDG-008` bloqueado). Impresión y lectura física pendientes.
+- Entorno: Python 3.14.6, Ultralytics 8.4.176, PyTorch 2.14.1+cu130, OpenCV 5.0.0, Flask 3.1.3, Pillow 12.3.0, requests 2.34.2. Entradas fijas, sin muestreo ni entrenamiento; no requieren semilla. No se cambió ningún despliegue.
+
+### Seguimiento: entrega real y monitor de pruebas
+
+- El usuario confirmó que `.venv\Scripts\python.exe -m src.safesite.diagnostico_whatsapp --enviar` entregó el mensaje al teléfono después de escribir `Hola`. Se generó `WEBHOOK_VERIFY_TOKEN` en `.env` sin divulgarlo ni cambiar el secreto de la app. Se comprobó el reto GET con el cliente de Flask y la configuración local; aún falta configurar/verificar el callback en Meta y comprobar `INFO` desde el teléfono.
+- El monitor del laboratorio reproduce los fotogramas y los pasos registrados, no el video de la webcam. En Chrome headless con el panel local de prueba, los cinco casos pasaron y se visualizaron las cinco vistas: fotograma, recuperación, ausencia de dato, historial y modelo. Se acortaron las pausas del reproductor solo en esa verificación.
+- `.venv\Scripts\python.exe -m pytest tests -q` → 57 pruebas aprobadas. Sin muestreo ni entrenamiento; no requiere semilla.
+
+### WhatsApp: credencial observada en el fotograma
+
+- Las alertas automáticas y manuales pueden incluir la credencial registrada cuando un único QR activo y una única persona se observan en el mismo fotograma, y las cajas de la falta y del QR coinciden suficientemente con la de la persona. No se usa el último QR recordado ni se autentica al portador. El nombre, si existe, se toma de la nómina.
+- `INFO` muestra la credencial del último incidente confirmado si se guardó con él. Si falta evidencia, el mensaje no nombra a nadie. No se modificaron la regla de confirmación temporal ni los límites de envío.
+- `.venv\Scripts\python.exe -m pytest tests -q` → 66 pruebas aprobadas, incluido el QR original `BDG-007` con detecciones sintéticas y los casos ambiguos. Sin muestreo ni entrenamiento; no requiere semilla. No se enviaron mensajes reales durante esta verificación. Pendiente validar la asociación con webcam y teléfono.
+
+## Primera revisión privada de Cloud Run: cámara del navegador (27-nov-2026)
+
+- El panel de pruebas usa el mismo procesamiento EPP/QR que el modo local, con un único modelo CPU y estado temporal aislado por navegador. Se usan los dos badges de demostración y no hay envíos de WhatsApp ni guardado de fotos. El estado solo dura mientras dure la sesión o el contenedor.
+- `.venv\Scripts\python.exe -m pytest tests -q` → 69 aprobadas. La API aisló marcaciones e incidentes, aceptó entrada y salida de `BDG-007`, rechazó la entrada de `BDG-008` y controló tamaño, frecuencia y origen de solicitudes. Prueba adicional del cliente Flask con el checkpoint real: fotograma JPEG del badge activo, respuesta anotada y 5/5 casos S9–S13. Chrome headless con cámara virtual recibió un JPEG de 960 px y dejó de mostrarlo al detener la captura.
+- `.venv\Scripts\python.exe deploy\cloudrun_panel.py --project safesite-512105` → 20 archivos permitidos; sin `.env`, nómina local, fotos ni historial. Entorno local: Python 3.14.6, Ultralytics 8.4.176, OpenCV 5.0.0, Flask 3.1.3. Entradas fijas, sin semilla ni entrenamiento.
+- `.venv\Scripts\python.exe deploy\cloudrun_panel.py --project safesite-512105 --region us-central1 --service-account safesite-panel-pruebas@safesite-512105.iam.gserviceaccount.com --publicar` → Cloud Build `542262f1-6e08-4807-bf2d-da6cbdedaa1d` completado (3 min 51 s); revisión `safesite-panel-pruebas-00001-qm9` al 100 % en `https://safesite-panel-pruebas-428834791978.us-central1.run.app`. `safesite-ui` sin cambios.
+- Verificación remota con el token de identidad de `gcloud` (no mostrado): `/salud` devolvió 403 sin autenticación y 200 con ella; página y PDF 200, JPEG del badge original `BDG-007` procesado y entrada de demostración registrada, laboratorio S9–S13 5/5. Cloud: Python 3.12, PyTorch 2.14.1+cpu, Ultralytics 8.4.176, OpenCV 5.1.0, Flask 3.1.3. Pendiente prueba de webcam física desde otro equipo. WhatsApp real sigue deshabilitado.
+- Acceso público a la revisión de demostración, autorizado por el usuario: `gcloud run services add-iam-policy-binding safesite-panel-pruebas --project=safesite-512105 --region=us-central1 --member=allUsers --role=roles/run.invoker --quiet`. Verificadas sin credenciales la página y la descarga PDF (HTTP 200) y WhatsApp real sigue deshabilitado. Sin recarga de imagen ni cambios en `safesite-ui`.
+- Diagnóstico posterior de cámara: `gcloud run services describe safesite-panel-pruebas --project=safesite-512105 --region=us-central1 --format="yaml(status.latestReadyRevisionName,spec.template.spec.containerConcurrency,spec.template.spec.containers[0].resources,spec.template.metadata.annotations)"` confirmó `00001-qm9`, 2 vCPU, 2 GiB y máximo de una instancia. Se midieron por HTTP seis POST `/camara/frame` con el PNG original `BDG-007` codificado JPEG al 80 %, y seis con un fotograma negro del mismo tamaño tras dejar vencer la lectura previa; cliente Python `requests.Session`, OpenCV 5.0.0 y `time.perf_counter()`, separación de 210 ms. Medianas: 450 ms con badge y 173 ms sin badge; promedio agente con badge 204 ms según `/estado`. Muestra pequeña desde este equipo, no prueba de carga. `/estado`: `DESHABILITADO` para WhatsApp. Sin mensajes reales, cambios al servicio ni aleatoriedad.
+
+### Cámara web: vista directa y marcas separadas
+
+- El navegador muestra el `MediaStream` directamente y envía fotogramas secuenciales en segundo plano. `POST /camara/frame` con `Accept: application/json` devuelve cajas y etiquetas EPP/QR sin dibujar ni enviar un JPEG de regreso. Las marcas viejas desaparecen; la vista sigue funcionando si se retrasa o se interrumpe el análisis. Se mantienen el modo OpenCV local y la respuesta JPEG para clientes anteriores.
+- `.venv\Scripts\python.exe -m pytest tests -q` → 70 pruebas aprobadas; `node --check src/safesite/static/camara_web.js` → sin errores. En Chrome headless con cámara virtual y 700 ms de retraso añadido a la respuesta, el video avanzó 0.30 s en una ventana de 0.30 s mientras el análisis seguía pendiente; después se dibujó la caja y el botón Detener cerró el flujo. La caja de esta prueba visual fue sintética; la API se probó aparte con el badge original. Sin semilla ni entrenamiento.
+- Se inició `.venv\Scripts\python.exe deploy\cloudrun_panel.py --project safesite-512105 --region us-central1 --service-account safesite-panel-pruebas@safesite-512105.iam.gserviceaccount.com --publicar --demo-publica`. Se conserva el mismo servicio de demostración y no se activa WhatsApp real.
+- Ante el aviso rojo de conexión se revisó Cloud Logging (`gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="safesite-panel-pruebas" AND httpRequest.requestUrl:"/estado" AND httpRequest.status>=400' --project=safesite-512105 --freshness=30m --limit=35 --format="value(httpRequest.status)"`): 15 respuestas 429 en `/estado`. El panel anterior interpretaba una coincidencia temporal con el análisis del fotograma como desconexión. La revisión de vista directa ya ignora ese 429 al refrescar. En la consulta inicial, la página pública aún entregaba la vista anterior; Cloud Build `237c1794-3270-4bc5-a886-2dc89a63120f` ya terminó con éxito y Cloud Run estaba activando la nueva revisión.
+- Cloud Run confirmó `safesite-panel-pruebas-00002-n8z` al 100 %. Verificación sin autenticación con `requests.Session`: `/` contiene `<video>` directo y tolerancia a 429; `/static/camara_web.js` solicita JSON. Cuatro POST `/camara/frame` con el badge original `BDG-007` codificado JPEG a 80 % devolvieron marcas QR (105 bytes por respuesta; mediana HTTP de 483 ms, muestra pequeña). Entrada demo registrada y WhatsApp real deshabilitado. La fluidez visual no depende de esa latencia; pendiente prueba con la webcam física del usuario.
+
+### WhatsApp operativo en Cloud Run
+
+- `.venv\Scripts\python.exe -m src.safesite.diagnostico_whatsapp` → Meta autorizó la consulta del teléfono y devolvió la suscripción WABA; sin enviar mensajes. `.venv\Scripts\python.exe -m pytest tests -q` → 75 aprobadas: pausa con historial, encolado sin foto en el cuerpo de la tarea, protección de reenvíos ambiguos y separación de la demo pública. Sin semilla ni entrenamiento.
+- `.venv\Scripts\python.exe deploy\cloudrun_whatsapp.py` → contexto con 19 archivos de código/configuración sin `.env`. Se inició `.venv\Scripts\python.exe deploy\cloudrun_whatsapp.py --publicar` para un panel privado y un webhook firmado, con Secret Manager, Firestore y Cloud Tasks separados de la demo. Pendiente validar los servicios y el callback en Meta.
+- Primer intento: Firestore `safesite-whatsapp` y su cola se crearon. IAM rechazó la asignación inmediatamente después de crear la cuenta `safesite-operativo`; el publicador ahora reintenta solo ese error transitorio. Se volvió a ejecutar `.venv\Scripts\python.exe deploy\cloudrun_whatsapp.py --publicar` reutilizando los recursos. Sin cambios en Meta ni mensajes reales.
+
+### Vuelta a la revisión pública anterior
+
+- A pedido del usuario: `gcloud run services update-traffic safesite-panel-pruebas --project=safesite-512105 --region=us-central1 --to-revisions=safesite-panel-pruebas-00001-qm9=100 --quiet`. El mismo enlace volvió al 100 % a `00001-qm9` sin borrar revisiones ni cambios locales. Antes del cambio, `/estado` devolvió 503 con la respuesta de límite de sesiones de la aplicación. Después del cambio, `/` y `/estado` devolvieron 200 sin autenticación y WhatsApp quedó deshabilitado en la demo. La revisión anterior también tiene límite de sesiones. Ningún cambio en Meta ni en Gradio.
+- El segundo despliegue ya iniciado de `.venv\Scripts\python.exe deploy\cloudrun_whatsapp.py --publicar` terminó por separado: build `430bd10e-39a8-40fa-86bb-d864868c2aa7`, revisiones `safesite-operativo-00001-2bn` y `safesite-webhook-00001-vnb`. Prueba HTTP: panel privado 403 sin token y 200 autenticado (`ENVIO-EN-COLA`, automático pausado); webhook `/salud` 200 y POST sin firma 403. Se confirmó que la demo sigue entregando la revisión revertida. No se cambió el callback ni se comprobaron entregas reales de este piloto.
+- A pedido del usuario se restauró la vista fluida: `gcloud run services update-traffic safesite-panel-pruebas --project=safesite-512105 --region=us-central1 --to-revisions=safesite-panel-pruebas-00002-n8z=100 --quiet`. Verificados `/` (incluye `<video>` directo) y `/estado` sin autenticación, ambos 200; WhatsApp real deshabilitado. No se tocaron los otros servicios.
+
+### Demo pública: liberar cupos y ocultar WhatsApp
+
+- Tras reaparecer el 503, una consulta independiente a `/estado` devolvió `{"error":"Panel de pruebas ocupado. Intenta más tarde."}` en `00002-n8z`. Las consultas de solo lectura creaban sesiones incluso sin cámara; el sondeo periódico mantenía ocupados esos cupos. La corrección no reserva cupos para las consultas, recupera sesiones inactivas bajo presión y devuelve 429 con `Retry-After` si todas las cámaras están en uso. Se mantiene el video directo y se quitan los controles de WhatsApp de la vista pública. Se añadió respuesta para `/favicon.ico`.
+- `.venv\Scripts\python.exe -m pytest tests -q` → 76 aprobadas. La regresión usa 12 clientes de solo lectura y verifica que no consuman el cupo de cámara. `node --check` sobre el script de cámara y el principal sin errores. Sin semilla ni entrenamiento.
+- Se inició `.venv\Scripts\python.exe deploy\cloudrun_panel.py --project safesite-512105 --region us-central1 --service-account safesite-panel-pruebas@safesite-512105.iam.gserviceaccount.com --publicar --demo-publica`. Solo cambia la demo pública; no se tocaron el panel operativo, el webhook ni Meta.
+- Build `7c26e7b4-df22-4355-94cb-7ed4085c28e6` completado. El tráfico seguía fijado manualmente a `00002-n8z` pese a crearse `00003-chw`; se cambió con `gcloud run services update-traffic safesite-panel-pruebas --project=safesite-512105 --region=us-central1 --to-revisions=safesite-panel-pruebas-00003-chw=100 --quiet`. Verificación sin autenticación: 12 clientes nuevos de solo lectura en `/estado` (12 HTTP 200), POST JPEG a `/camara/frame` de `BDG-007` y `BDG-008` (QR activo con 1 persona dentro y bloqueado con 0, respectivamente), S9–S13 5/5, favicon 200, video directo y WhatsApp deshabilitado y oculto. Entradas fijas, sin semilla ni entrenamiento.
 
