@@ -1,11 +1,13 @@
 """Pruebas del panel remoto con los badges de demostración y sin red externa."""
 from pathlib import Path
+from datetime import datetime, timedelta
 
 import cv2
 import numpy as np
 import pytest
 
 from src.safesite import panel_nube
+from src.safesite import asistencia, simulacion
 from src.safesite.percepcion import Deteccion
 
 
@@ -37,6 +39,60 @@ def nube(monkeypatch):
 
 def enviar(cliente, jpeg, cabecera=CAMARA):
     return cliente.post("/camara/frame", data=jpeg, content_type="image/jpeg", headers=cabecera)
+
+
+def test_simulacion_sin_camara_entrada_salida_nomina_y_aislamiento(nube, monkeypatch):
+    app, _ = nube
+    uno, dos = app.test_client(), app.test_client()
+    ahora = [datetime.now().replace(hour=10, minute=0, second=0)]
+    monkeypatch.setattr(asistencia, "_ahora_real", lambda: ahora[0])
+    monkeypatch.setattr(simulacion.secrets, "choice", lambda opciones: opciones[0])
+    assert uno.get("/simulacion").json["tipo"] is None
+    inicial = {"version": ""}
+    entrada = uno.post("/simulacion", json=inicial).json
+    bid = entrada["badge"]
+    assert entrada["jpeg"] and entrada["tipo"] == "entrada" and bid != "BDG-008"
+    assert entrada["foto"] == simulacion.FOTO_INICIAL
+    assert "SIN CASCO" in entrada["mensaje_whatsapp"]
+    assert uno.get("/badge/estado").json[0]["epp"]["casco"] is False
+    assert dos.get("/simulacion").json["tipo"] is None and dos.get("/badge/estado").json == []
+    assert uno.post("/simulacion", json=inicial).status_code == 409
+    ahora[0] += timedelta(seconds=20)
+    resumen = f"/badge/resumen/{bid}"
+    assert uno.get(resumen).json["valor_pagar"] == 30000
+    salida = uno.post("/simulacion", json={"version": entrada["version"]}).json
+    assert salida["tipo"] == "salida" and salida["badge"] == bid and salida["foto"] == entrada["foto"]
+    assert uno.get("/badge/estado").json[0]["dentro"] is False
+    final = uno.get(resumen).json
+    assert final["horas_hoy"] == final["horas_semana"] == 2
+    assert final["valor_pagar"] == final["valor_semana"] == 30000
+    ahora[0] += timedelta(minutes=5)
+    otra = uno.post("/simulacion", json={"version": salida["version"]}).json
+    ahora[0] += timedelta(seconds=10)
+    uno.post("/simulacion", json={"version": otra["version"]})
+    assert uno.get(resumen).json["horas_semana"] == uno.get(resumen).json["horas_hoy"] == 3
+
+
+def test_fotos_ausentes_no_marcan_asistencia(nube, monkeypatch, tmp_path):
+    app, _ = nube
+    uno = app.test_client()
+    monkeypatch.setattr(simulacion, "FOTOS", tmp_path)
+    assert uno.post("/simulacion", json={"version": ""}).status_code == 503
+    assert uno.get("/estado").json["asistencia"]["entradas_hoy"] == 0
+
+
+def test_limpiar_solo_despues_de_salida_conserva_historial(nube):
+    app, _ = nube
+    cliente = app.test_client()
+    entrada = cliente.post("/simulacion", json={"version": ""}).json
+    assert cliente.post("/simulacion/limpiar", json={"version": entrada["version"]}).status_code == 409
+    assert cliente.get("/estado").json["asistencia"]["dentro"] == 1
+    salida = cliente.post("/simulacion", json={"version": entrada["version"]}).json
+    assert cliente.post("/simulacion/limpiar", json={"version": entrada["version"]}).status_code == 409
+    limpio = cliente.post("/simulacion/limpiar", json={"version": salida["version"]}).json
+    assert limpio["tipo"] is None
+    assert cliente.get("/estado").json["asistencia"]["entradas_hoy"] == 1
+    assert cliente.post("/simulacion", json={"version": limpio["version"]}).json["tipo"] == "entrada"
 
 
 def test_camara_qr_epp_y_sesiones_separadas(nube):

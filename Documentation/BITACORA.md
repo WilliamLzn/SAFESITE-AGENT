@@ -1449,3 +1449,35 @@ $env:HF_TOKEN = "hf_xxx"   # token de https://huggingface.co/settings/tokens
 - Se inició `.venv\Scripts\python.exe deploy\cloudrun_panel.py --project safesite-512105 --region us-central1 --service-account safesite-panel-pruebas@safesite-512105.iam.gserviceaccount.com --publicar --demo-publica`. Solo cambia la demo pública; no se tocaron el panel operativo, el webhook ni Meta.
 - Build `7c26e7b4-df22-4355-94cb-7ed4085c28e6` completado. El tráfico seguía fijado manualmente a `00002-n8z` pese a crearse `00003-chw`; se cambió con `gcloud run services update-traffic safesite-panel-pruebas --project=safesite-512105 --region=us-central1 --to-revisions=safesite-panel-pruebas-00003-chw=100 --quiet`. Verificación sin autenticación: 12 clientes nuevos de solo lectura en `/estado` (12 HTTP 200), POST JPEG a `/camara/frame` de `BDG-007` y `BDG-008` (QR activo con 1 persona dentro y bloqueado con 0, respectivamente), S9–S13 5/5, favicon 200, video directo y WhatsApp deshabilitado y oculto. Entradas fijas, sin semilla ni entrenamiento.
 
+### 28-nov-2026 · Simular asistencia sin webcam ni QR impreso
+
+- `.venv\Scripts\python.exe scripts\preparar_fotos_simulador.py`: copia reproducible (semilla 42) de 12 JPEG con una persona anotada, desde `dataset_v2/images/test` hacia `src/safesite/muestras_test`. El nombre conserva el ID original. El sorteo interactivo no usa semilla fija. No se entrenó ni se modificaron los splits.
+- **Simular** usa inferencia y umbrales del panel sobre la foto, sortea una credencial activa fuera de la obra y conserva foto y credencial hasta la salida. La nube usa tres credenciales ficticias activas y una bloqueada. La tarjeta muestra horas y estimado diario con precisión de segundos y fracciones, sin contar las pausas entre jornadas.
+- `.venv\Scripts\python.exe -m pytest tests -q`: 78 pruebas aprobadas; con reloj controlado, 20 s → 2 h y $30.000 COP antes y después de salir. Se verificaron marcaciones separadas entre visitantes y ausencia de entrada si falta el material de test. Versiones locales: Flask 3.1.3, Ultralytics 8.4.176, torch 2.14.1+cu130, OpenCV 5.0.0.93, pytest 9.1.1.
+- `.venv\Scripts\python.exe -m flask --app src.safesite.panel_nube:crear_app_nube run --port 5096` y `node "$env:LOCALAPPDATA\Temp\opencode\verificar-simulador.cjs" http://127.0.0.1:5096`: Chrome headless, YOLO real en CPU, foto visible y navegación a la tarjeta después de ambas marcaciones; BDG-007, 0,05 h y $750 COP en la prueba rápida.
+- Publicación iniciada con `.venv\Scripts\python.exe deploy\cloudrun_panel.py --project safesite-512105 --region us-central1 --service-account safesite-panel-pruebas@safesite-512105.iam.gserviceaccount.com --publicar --demo-publica`. Contexto validado de 33 archivos.
+- Build `575cfec3-b006-4fa8-b630-c0b7efa07501` completado. `gcloud run services update-traffic safesite-panel-pruebas --project=safesite-512105 --region=us-central1 --to-revisions=safesite-panel-pruebas-00004-dcb=100 --quiet` activó la nueva revisión al 100 %. `node "$env:LOCALAPPDATA\Temp\opencode\verificar-simulador.cjs" https://safesite-panel-pruebas-428834791978.us-central1.run.app` confirmó el recorrido público en Chrome sin cámara: foto visible, entrada y salida de BDG-010, tarjeta final con 0,10 h y $1.500 COP.
+
+### 28-nov-2026 · Tarjeta lateral en Dashboard y Simular
+
+- Se reutiliza la tarjeta de asistencia: a la derecha del resumen en Dashboard y junto a la foto del badge asignado en Simular. En pantallas de hasta 800 px se apilan. Sin cambios de datos ni entrenamiento.
+- `.venv\Scripts\python.exe deploy\cloudrun_panel.py --project safesite-512105 --region us-central1 --service-account safesite-panel-pruebas@safesite-512105.iam.gserviceaccount.com --publicar --demo-publica` → build `6e889340-71c9-4592-a201-1e80a41078eb`. `gcloud run services update-traffic safesite-panel-pruebas --project=safesite-512105 --region=us-central1 --to-revisions=safesite-panel-pruebas-00005-828=100 --quiet` → 100 % del tráfico.
+- `node "$env:LOCALAPPDATA\Temp\opencode\verificar-simulador.cjs" https://safesite-panel-pruebas-428834791978.us-central1.run.app`: Chrome verificó posiciones a 1440 y 390 px, sin desbordamiento móvil, y el paso de ADENTRO a AFUERA en el recorrido público (BDG-007, 0,14 h, $2.100 COP). Sorteo interactivo sin semilla.
+
+### 28-nov-2026 · Chaleco observado en tarjetas
+
+- Las tarjetas de Simular y Dashboard muestran el chaleco en verde únicamente cuando YOLO observa `vest`; no se infiere ausencia si no aparece. La evidencia sigue siendo de la escena y no verifica el EPP individual.
+- `.venv\Scripts\python.exe -m pytest tests -q` → 79 pruebas aprobadas, incluida detección y no detección del chaleco. Sin semilla ni entrenamiento.
+- Publicación iniciada con `.venv\Scripts\python.exe deploy\cloudrun_panel.py --project safesite-512105 --region us-central1 --service-account safesite-panel-pruebas@safesite-512105.iam.gserviceaccount.com --publicar --demo-publica`.
+
+### 28-nov-2026 · Limpiar simulación
+
+- Se agregó el botón para limpiar la escena y empezar otra sin borrar el historial. Si la credencial sigue dentro se exige marcar salida antes de limpiar.
+- `.venv\Scripts\python.exe -m pytest tests -q` → 80 pruebas aprobadas; cubre bloqueo con jornada abierta, preservación del historial y nueva simulación. Sin semilla ni entrenamiento.
+
+### 28-nov-2026 · Primera escena con falta y vista previa WhatsApp
+
+- Se seleccionó `dataset_v2/images/test/24b4a30ad55bcdfc14fac14d80fee657.jpg`: YOLOv8s de despliegue con perfil vivo detectó `no_helmet` y `no_goggle` en la comprobación local CPU. Se copia a `src/safesite/muestras_test/`; no se modificaron los datos originales. Primera escena fija por sesión; sorteos posteriores sin semilla.
+- La vista previa usa el mismo generador de texto del canal, sin asociar la credencial ficticia ni enviar mensajes. Es una ilustración de lo que se enviaría si se confirmase el incidente en varios fotogramas, no una alerta confirmada.
+- `.venv\Scripts\python.exe -m pytest tests -q` → 80 pruebas aprobadas. Detección local: torch 2.14.1+cu130, Ultralytics 8.4.176, OpenCV 5.0.0.93; sin entrenamiento.
+

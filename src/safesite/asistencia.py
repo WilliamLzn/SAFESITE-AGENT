@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, date
 from pathlib import Path
 from typing import Optional
 
-from src.nomina.reglas import cargar_datos, entradas_validas, minutos_trabajados
+from src.nomina.reglas import cargar_datos
 
 RAIZ = Path(__file__).resolve().parents[2]
 DATOS_NOMINA = RAIZ / "data" / "nomina"
@@ -92,6 +92,10 @@ class RegistroAsistencia:
         """True si el badge existe y su estado es 'activo'."""
         emp = self.empleado_por_badge(badge_id)
         return emp is not None and emp.get("estado_badge") == "activo"
+
+    def badges_disponibles(self):
+        return [bid for bid in self._datos_nomina["empleados"]
+                if self.badge_activo(bid) and not self.esta_dentro(bid)]
 
 
     def _recuperar_estado_desde_marcaciones(self):
@@ -182,12 +186,13 @@ class RegistroAsistencia:
 
     def _persistir_marcacion(self, badge_id, tipo, timestamp):
         """Guarda una marcación en el JSONL."""
+        instante = datetime.fromisoformat(timestamp)
         registro = {
             "badge": badge_id,
             "tipo": tipo,
             "timestamp": timestamp,
-            "fecha": datetime.now().strftime("%Y-%m-%d"),
-            "hora": datetime.now().strftime("%H:%M:%S"),
+            "fecha": instante.date().isoformat(),
+            "hora": instante.strftime("%H:%M:%S"),
         }
         with self.archivo_marcaciones.open("a", encoding="utf-8") as f:
             f.write(json.dumps(registro, ensure_ascii=False) + "\n")
@@ -222,11 +227,9 @@ class RegistroAsistencia:
                 except Exception:
                     pass
 
-        minutos = minutos_trabajados(marcs_hoy,
-                                     self._datos_nomina["reglas"].get("ventana_duplicado_min", 5))
-        horas_acumuladas = round((minutos or 0) * FACTOR_TIEMPO / 60.0, 2) if minutos else 0.0
-
-        horas_finales = horas_dentro_ahora if dentro else horas_acumuladas
+        segundos, _ = self._sesiones_cerradas(marcs_hoy)
+        minutos = segundos / 60
+        horas_finales = round(segundos * FACTOR_TIEMPO / 3600 + (horas_dentro_ahora or 0), 2)
         valor_pagar = round(horas_finales * self.tarifa_por_hora, 0) if horas_finales else 0
 
         semana = self.obtener_horas_semana(badge_id)
@@ -315,6 +318,21 @@ class RegistroAsistencia:
         return alertas
 
 
+    @staticmethod
+    def _sesiones_cerradas(marcas):
+        """Suma pares completos sin incluir las pausas entre dos jornadas."""
+        entrada, segundos, sesiones = None, 0.0, 0
+        for m in marcas:
+            if m["tipo"] == "entrada":
+                entrada = datetime.fromisoformat(m["timestamp"])
+            elif m["tipo"] == "salida" and entrada is not None:
+                segundos += max(0, (datetime.fromisoformat(m["timestamp"]) - entrada).total_seconds())
+                sesiones += 1
+                entrada = None
+            elif m["tipo"] == "salida_forzada":
+                entrada = None
+        return segundos, sesiones
+
     def obtener_horas_semana(self, badge_id: str) -> dict:
         """Horas trabajadas y valor a pagar de la semana actual
         (lunes a domingo), sumando sesiones completadas (entrada + salida).
@@ -335,8 +353,7 @@ class RegistroAsistencia:
 
         try:
             with self.archivo_marcaciones.open(encoding="utf-8") as f:
-                entradas_por_dia = {}
-                salidas_por_dia = {}
+                marcas = []
                 for linea in f:
                     linea = linea.strip()
                     if not linea:
@@ -347,30 +364,13 @@ class RegistroAsistencia:
                     fecha_m = datetime.strptime(m["fecha"], "%Y-%m-%d").date()
                     if fecha_m < inicio_semana or fecha_m > fin_semana:
                         continue
-                    clave = m["fecha"]
-                    if m["tipo"] == "entrada":
-                        entradas_por_dia.setdefault(clave, []).append(m["hora"])
-                    elif m["tipo"] == "salida":
-                        salidas_por_dia.setdefault(clave, []).append(m["hora"])
+                    marcas.append(m)
         except FileNotFoundError:
             return {"badge": badge_id, "existe": True, "horas_semana": 0.0,
                     "valor_semana": 0, "sesiones": 0}
 
-        for fecha_str in sorted(set(list(entradas_por_dia.keys()) + list(salidas_por_dia.keys()))):
-            ents = entradas_por_dia.get(fecha_str, [])
-            sais = salidas_por_dia.get(fecha_str, [])
-            if not ents or not sais:
-                continue  # sesion incompleta, no se cuenta
-            t_entrada = datetime.strptime(f"{fecha_str} {ents[0]}", "%Y-%m-%d %H:%M:%S")
-            t_salida = datetime.strptime(f"{fecha_str} {max(sais)}", "%Y-%m-%d %H:%M:%S")
-            if t_salida <= t_entrada:
-                continue
-            segundos_reales = (t_salida - t_entrada).total_seconds()
-            horas_sesion = (segundos_reales * FACTOR_TIEMPO) / 3600.0
-            total_horas += round(horas_sesion, 2)
-            sesiones += 1
-
-        total_horas = round(total_horas, 2)
+        segundos, sesiones = self._sesiones_cerradas(marcas)
+        total_horas = round(segundos * FACTOR_TIEMPO / 3600, 2)
         valor_semana = round(total_horas * self.tarifa_por_hora, 0)
 
         return {

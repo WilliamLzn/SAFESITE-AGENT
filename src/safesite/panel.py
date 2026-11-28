@@ -38,6 +38,7 @@ from .razonamiento import Incidente
 from .badge_reader import LectorBadgeQR
 from .asistencia import registro_asistencia
 from .laboratorio import comparar_cooldown, comparar_k, probar_robustez
+from .simulacion import Simulacion
 
 DIRECTORIO_BADGES = Path(__file__).resolve().parents[2] / "badges"
 
@@ -382,6 +383,31 @@ PAGINA = """<!DOCTYPE html>
   @media (max-width:750px) {
     .indicadores { grid-template-columns:1fr; }
   }
+  #vista-simular, #vista-dashboard-contenido { padding:0 24px 32px; }
+  #vista-simular > p { max-width:80ch; }
+  .sim-resultado, #vista-dashboard-contenido .derecha {
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(300px,390px);
+    grid-template-rows:auto; align-items:start; gap:16px 24px; height:auto;
+  }
+  .sim-resultado { max-width:1240px; margin-top:18px; }
+  .sim-resultado { max-width:1500px; grid-template-columns:minmax(0,1fr) minmax(260px,320px) minmax(260px,320px); }
+  #sim-mensaje { background:var(--tarjeta); border:1px solid var(--borde-suave); border-radius:5px; padding:16px; }
+  #sim-mensaje h3 { margin:0 0 8px; }
+  #sim-mensaje p { color:var(--texto-sec); font-size:.8rem; }
+  #sim-mensaje-texto { white-space:pre-wrap; background:#202b2b; padding:14px; line-height:1.5; overflow-wrap:anywhere; }
+  #sim-escena { margin:0; }
+  #sim-escena figcaption { max-width:75ch; margin-top:8px; color:var(--texto-sec); }
+  #sim-foto { display:block; max-width:100%; max-height:55vh; object-fit:contain; }
+  #badge-cards { gap:12px; }
+  #badge-contenedor { grid-column:2; grid-row:1 / span 3; }
+  #sim-lateral .badge-card-compacta:not(.de-simulacion), #sim-lateral .badge-actions { display:none; }
+  @media (max-width:1100px) { .sim-resultado { grid-template-columns:minmax(0,1fr) minmax(260px,320px); } }
+  @media (max-width:800px) {
+    .sim-resultado, #vista-dashboard-contenido .derecha { grid-template-columns:minmax(0,1fr); }
+    #badge-contenedor { grid-column:auto; grid-row:auto; }
+  }
+  #sim-estado { margin:16px 0; }
+  .badge-card-compacta.seleccionada { outline:2px solid var(--acento); outline-offset:2px; }
 </style></head><body><div class="wrap">
 <header class="cabecera">
   <div class="marca">
@@ -393,6 +419,7 @@ PAGINA = """<!DOCTYPE html>
 <div class="conexion" id="conexion" role="status" aria-live="polite">Conectando con el panel…</div>
 <nav class="navegacion" aria-label="Secciones del panel">
   <button class="boton" data-vista="camara" aria-selected="true" onclick="cambiarVista('camara')">Cámara</button>
+  <button class="boton" data-vista="simular" aria-selected="false" onclick="cambiarVista('simular')">Simular</button>
   <button class="boton" data-vista="dashboard" aria-selected="false" onclick="cambiarVista('dashboard')">Dashboard</button>
   <button class="boton" data-vista="laboratorio" aria-selected="false" onclick="cambiarVista('laboratorio')">Laboratorio</button>
   <button id="btn-wa" class="boton whatsapp-icono" type="button" onclick="toggleWA()"
@@ -407,6 +434,26 @@ PAGINA = """<!DOCTYPE html>
     </svg>
   </button>
 </nav>
+<section class="vista" id="vista-simular" hidden>
+  <h2>Probar una jornada sin cámara</h2>
+  <p>Simula una entrada con una foto de prueba y una credencial activa. Vuelve a reconocerla para marcar la salida. Cada 10 segundos equivalen a una hora de trabajo.</p>
+  <p id="sim-estado" role="status">Listo para registrar una entrada.</p>
+  <button class="boton" type="button" id="sim-accion" onclick="reconocerSimulacion()">Simular reconocimiento</button>
+  <button class="boton" type="button" id="sim-dashboard" onclick="verTarjetaSimulada()" hidden>Ver en el dashboard</button>
+  <button class="boton" type="button" id="sim-limpiar" onclick="limpiarSimulacion()" hidden>Limpiar simulación</button>
+  <div class="sim-resultado">
+    <figure id="sim-escena" hidden>
+      <img id="sim-foto" alt="Foto de test con las detecciones de equipo de protección del modelo">
+      <figcaption>Detecciones de EPP en la escena. La credencial se asigna para la prueba; no identifica a la persona fotografiada.</figcaption>
+    </figure>
+    <aside id="sim-lateral" aria-label="Tarjeta de la persona simulada" hidden></aside>
+    <aside id="sim-mensaje" hidden>
+      <h3>Ejemplo de mensaje de WhatsApp</h3>
+      <p>Vista previa: no se envía ningún mensaje. En vivo, una alerta requiere confirmación en varios fotogramas.</p>
+      <div id="sim-mensaje-texto"></div>
+    </aside>
+  </div>
+</section>
 <section class="vista" id="vista-dashboard" hidden>
 <div class="aviso-demo"><strong>Modo de demostración:</strong> 10 segundos reales equivalen a 1 hora simulada. Las horas y los valores son estimaciones de prueba, no una liquidación de nómina.</div>
 <div class="controles">
@@ -525,14 +572,82 @@ PAGINA = """<!DOCTYPE html>
 </section>
 <script>
 let ultimosIds = "";
+let simulacion = {version:'', tipo:null}, tarjetaSeleccionada = '', simOcupada = false;
 
 function cambiarVista(vista) {
-  for (const id of ['camara', 'dashboard', 'dashboard-contenido', 'laboratorio']) {
+  for (const id of ['camara', 'simular', 'dashboard', 'dashboard-contenido', 'laboratorio']) {
     document.getElementById('vista-' + id).hidden =
       id === 'dashboard-contenido' ? vista !== 'dashboard' : id !== vista;
   }
   document.querySelectorAll('.navegacion button[data-vista]').forEach(b =>
     b.setAttribute('aria-selected', String(b.dataset.vista === vista)));
+  // Una sola colección de tarjetas conserva IDs, acciones y resúmenes en ambas vistas.
+  document.getElementById(vista === 'simular' ? 'sim-lateral' : 'badge-contenedor')
+    .appendChild(document.getElementById('badge-cards'));
+  if (vista === 'simular') consultarSimulacion(false);
+}
+function mostrarSimulacion(s) {
+  simulacion = s;
+  const dentro = s.tipo === 'entrada';
+  document.getElementById('sim-estado').textContent = !s.tipo ? 'Listo para registrar una entrada.' :
+    `${s.nombre} (${s.badge}) · ${dentro ? 'Entrada registrada. Sus horas están corriendo.' : 'Salida registrada. Tu tarjeta muestra el total de la jornada.'}`;
+  document.getElementById('sim-accion').textContent = dentro ? 'Simular reconocimiento de salida' :
+    s.tipo ? 'Simular reconocimiento de otra jornada' : 'Simular reconocimiento';
+  document.getElementById('sim-dashboard').hidden = !s.tipo;
+  document.getElementById('sim-limpiar').hidden = !s.tipo;
+  document.getElementById('sim-escena').hidden = !s.tipo;
+  document.getElementById('sim-lateral').hidden = !s.tipo;
+  document.getElementById('sim-mensaje').hidden = !s.tipo;
+  document.getElementById('sim-mensaje-texto').textContent = s.mensaje_whatsapp ||
+    'No se detectaron faltas en esta foto. No habría mensaje de alerta.';
+  document.querySelectorAll('#badge-cards .badge-card-compacta').forEach(card =>
+    card.classList.toggle('de-simulacion', card.id === 'tarjeta-' + s.badge));
+  if (s.tipo) refrescarBadge();
+  if (s.jpeg) document.getElementById('sim-foto').src = `data:image/jpeg;base64,${s.jpeg}`;
+}
+async function consultarSimulacion(marcar) {
+  if (simOcupada) return;
+  simOcupada = true;
+  const boton = document.getElementById('sim-accion');
+  boton.disabled = true;
+  try {
+    if (marcar) document.getElementById('sim-estado').textContent = 'Procesando reconocimiento…';
+    const r = await fetch('/simulacion', marcar ? {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({version:simulacion.version})} : {});
+    const s = await r.json();
+    if (!r.ok) {
+      if (r.status === 409 && marcar) {
+        const actual = await fetch('/simulacion');
+        if (actual.ok) mostrarSimulacion(await actual.json());
+      }
+      throw new Error(s.error || 'No se pudo consultar la prueba.');
+    }
+    mostrarSimulacion(s);
+  } catch (e) {
+    document.getElementById('sim-estado').textContent = `${e.message} Vuelve a intentarlo.`;
+  } finally { simOcupada = false; boton.disabled = false; }
+}
+function reconocerSimulacion() { return consultarSimulacion(true); }
+async function limpiarSimulacion() {
+  if (simOcupada) return;
+  simOcupada = true;
+  const boton = document.getElementById('sim-limpiar');
+  boton.disabled = true;
+  try {
+    const respuesta = await fetch('/simulacion/limpiar', {method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify({version:simulacion.version})});
+    const datos = await respuesta.json();
+    if (!respuesta.ok) throw new Error(datos.error || 'No se pudo limpiar la simulación.');
+    mostrarSimulacion(datos);
+    document.getElementById('sim-foto').removeAttribute('src');
+  } catch (e) { document.getElementById('sim-estado').textContent = e.message; }
+  finally { simOcupada = false; boton.disabled = false; }
+}
+async function verTarjetaSimulada() {
+  tarjetaSeleccionada = simulacion.badge;
+  cambiarVista('dashboard');
+  await refrescarBadge();
+  document.getElementById('tarjeta-' + tarjetaSeleccionada)?.focus();
 }
 async function compararLaboratorio() {
   const salida = document.getElementById('lab-resultado');
@@ -761,8 +876,8 @@ async function refrescarBadge() {
 
     // Construir HTML de TODAS las cards (30 empleados siempre visibles)
     let html = '';
-    const mapeoEPP = {casco:'epp-casco', gafas:'epp-gafas', guantes:'epp-guantes', botas:'epp-botas'};
-    const iconosEPP = {casco:'🪖', gafas:'👓', guantes:'🧤', botas:'🥾'};
+    const mapeoEPP = {casco:'epp-casco', chaleco:'epp-chaleco', gafas:'epp-gafas', guantes:'epp-guantes', botas:'epp-botas'};
+    const iconosEPP = {casco:'🪖', chaleco:'🦺', gafas:'👓', guantes:'🧤', botas:'🥾'};
 
     const emojiPorPuesto = {
       supervisor_hse: '🦺',
@@ -799,6 +914,7 @@ async function refrescarBadge() {
       let eppHtml = '';
       Object.entries(mapeoEPP).forEach(([clave]) => {
         const val = epp[clave];
+        if (clave === 'chaleco' && val !== true) return;
         const estadoCls = val === true ? 'tiene' : (val === false ? 'falta' : 'sin-detectar');
         const descripcion = val === true ? 'detectado' : (val === false ? 'posible falta' : 'no observado');
         eppHtml += `<div class="epp-icon ${estadoCls}" id="epp-${clave}-${b.badge_id}" title="${clave}: ${descripcion}" aria-label="${clave}: ${descripcion}">
@@ -812,6 +928,7 @@ async function refrescarBadge() {
         resumenHtml = `
           <div class="resumen-badge">
             <div class="row"><span class="label">Hoy (simulado):</span><span class="valor"><span id="horas-${b.badge_id}">—</span> h</span></div>
+            <div class="row"><span class="label">Estimado de hoy:</span><span class="valor" id="valor-${b.badge_id}">—</span></div>
             <div class="row"><span class="label">Semana (simulado):</span><span class="valor"><span id="horas-semana-${b.badge_id}">—</span> h</span></div>
             <div class="row"><span class="label">Tarifa de prueba:</span><span class="valor" id="tarifa-${b.badge_id}">—</span></div>
             <div class="row"><span class="label">Estimado semanal:</span><span class="valor" id="valor-semana-${b.badge_id}">—</span></div>
@@ -821,13 +938,13 @@ async function refrescarBadge() {
       }
 
       html += `
-        <div class="badge-card-compacta">
+        <div class="badge-card-compacta ${b.badge_id === tarjetaSeleccionada ? 'seleccionada' : ''} ${b.badge_id === simulacion.badge ? 'de-simulacion' : ''}" id="tarjeta-${b.badge_id}" tabindex="-1">
           <div class="qr-placeholder" style="font-size:1.5rem;">${emoji}</div>
           <h2>${b.nombre || '—'}</h2>
           <div class="sub">${b.puesto || '—'}</div>
           <span class="chip ${chipClass}">${chipText}</span>
           <div class="epp-iconos">${eppHtml}</div>
-          <p class="epp-nota">Última observación de la escena durante su escaneo; no verifica el EPP individual.</p>
+          <p class="epp-nota">${b.simulado ? 'Credencial asignada en la simulación. EPP observado en la foto de test.' : 'Última observación de la escena durante su escaneo; no verifica el EPP individual.'}</p>
           <div class="badge-meta">
             <div>Badge: ${b.badge_id || '—'}</div>
             <div>Turno: ${b.turno || '—'}</div>
@@ -1127,6 +1244,7 @@ class PanelSafeSite:
         self.perfil = perfil
         self.cola = queue.Queue()
         self.registro = registro if registro is not None else registro_asistencia
+        self.simulacion = Simulacion()
         self.modo_web = modo_web
         usar_whatsapp = usar_whatsapp and not modo_web
         actuadores = [ActuadorSinFotos() if modo_web else ActuadorConsola()]
@@ -1402,7 +1520,7 @@ class PanelSafeSite:
     def _estado_epp(filtradas):
         """Determina si la persona tiene o le falta cada EPP.
 
-        Devuelve dict: {casco, gafas, guantes, botas} con valores
+        Devuelve dict: {casco, chaleco, gafas, guantes, botas} con valores
         True (tiene), False (falta) o None (no detectado en el frame).
         Prioridad: si hay detección positiva y negativa para la misma parte,
         se gana la positiva (coherencia).
@@ -1410,6 +1528,7 @@ class PanelSafeSite:
         nombres = {d.nombre for d in filtradas}
         return {
             "casco": True if "helmet" in nombres else (False if "no_helmet" in nombres else None),
+            "chaleco": True if "vest" in nombres else None,
             "gafas": True if "goggles" in nombres else (False if "no_goggle" in nombres else None),
             "guantes": True if "gloves" in nombres else (False if "no_gloves" in nombres else None),
             "botas": True if "boots" in nombres else (False if "no_boots" in nombres else None),
@@ -1684,6 +1803,28 @@ def crear_app(panel, *, modo_web=False, percepcion_lab=None, mostrar_whatsapp=Tr
     @app.route("/estado")
     def estado():
         return jsonify(actual().estado())
+
+    @app.get("/simulacion")
+    def simulacion_estado():
+        return jsonify(actual().simulacion.estado)
+
+    @app.post("/simulacion")
+    def simular_reconocimiento():
+        datos = request.get_json(silent=True)
+        if not isinstance(datos, dict) or not isinstance(datos.get("version"), str):
+            return jsonify(error="Falta la versión de la prueba."), 400
+        p = actual()
+        resultado, codigo = p.simulacion.reconocer(p, datos["version"])
+        return jsonify(resultado), codigo
+
+    @app.post("/simulacion/limpiar")
+    def limpiar_simulacion():
+        datos = request.get_json(silent=True)
+        if not isinstance(datos, dict) or not isinstance(datos.get("version"), str):
+            return jsonify(error="Falta la versión de la prueba."), 400
+        p = actual()
+        resultado, codigo = p.simulacion.limpiar(p, datos["version"])
+        return jsonify(resultado), codigo
 
     @app.route("/laboratorio/k", methods=["POST"])
     def laboratorio_k():

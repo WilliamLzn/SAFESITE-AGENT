@@ -13,12 +13,15 @@ RAIZ = Path(__file__).resolve().parents[1]
 SERVICIO = "safesite-panel-pruebas"
 PAQUETE = ("__init__", "actuarios", "agente", "asistencia", "atribucion",
            "badge_reader", "config", "laboratorio", "memoria", "panel",
-           "panel_nube", "percepcion", "razonamiento")
+            "panel_nube", "percepcion", "razonamiento", "simulacion")
 ARCHIVOS = {
     "deploy/Dockerfile.panel": "Dockerfile",
     "deploy/requirements-panel.txt": "deploy/requirements-panel.txt",
     "src/nomina/reglas.py": "src/nomina/reglas.py",
     "src/safesite/static/camara_web.js": "src/safesite/static/camara_web.js",
+    **{p.relative_to(RAIZ).as_posix(): p.relative_to(RAIZ).as_posix()
+       for p in (RAIZ / "src/safesite/muestras_test").glob("*.jpg")
+       if re.fullmatch(r"[0-9a-f]{32}\.jpg", p.name)},
     **{f"src/safesite/{nombre}.py": f"src/safesite/{nombre}.py" for nombre in PAQUETE},
     **{f"badges/badge_BDG-{n}.png": f"badges/badge_BDG-{n}.png" for n in ("007", "008")},
     "runs/safesite/tuned_v2_s/weights/best.pt": "runs/safesite/tuned_v2_s/weights/best.pt",
@@ -26,6 +29,8 @@ ARCHIVOS = {
 
 
 def preparar_contexto(carpeta):
+    if not any(destino.startswith("src/safesite/muestras_test/") for destino in ARCHIVOS.values()):
+        raise ValueError("Faltan las fotos de test del simulador")
     for origen, destino in ARCHIVOS.items():
         fuente = RAIZ / origen
         salida = carpeta / destino
@@ -58,7 +63,7 @@ def main():
         parser.error("--publicar requiere una cuenta de ejecución del proyecto, sin roles de proyecto")
     with TemporaryDirectory(prefix="safesite-panel-build-") as carpeta:
         preparar_contexto(Path(carpeta))
-        print(f"Contexto validado: {len(ARCHIVOS)} archivos. Sin .env, nómina, fotos ni historial.", flush=True)
+        print(f"Contexto validado: {len(ARCHIVOS)} archivos, con fotos de test; sin .env, nómina ni historial.", flush=True)
         if not argumentos.publicar:
             return
         imagen = (f"{argumentos.region}-docker.pkg.dev/{argumentos.project}/safesite/"

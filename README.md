@@ -356,6 +356,16 @@ Notas operativas:
 
 ## Demo web y despliegue
 
+### Probar asistencia y nómina sin imprimir badges
+
+Abre el [panel de demostración](https://safesite-panel-pruebas-428834791978.us-central1.run.app) y elige **Simular**, junto a **Cámara**.
+
+1. Pulsa **Simular reconocimiento**. Se registra la entrada con una credencial activa elegida al azar. YOLO dibuja las detecciones de EPP sobre una de 12 fotos del conjunto oficial de test. La credencial es una asignación ficticia para el ejercicio.
+2. Pulsa **Ver en el dashboard**. La tarjeta seleccionada muestra el estado **ADENTRO**, las horas de hoy y su valor estimado. **10 segundos reales = 1 hora simulada**, a **$15.000 COP/h**.
+3. Vuelve a **Simular** y pulsa **Simular reconocimiento de salida**. Se conserva la misma foto y credencial. Consulta la tarjeta otra vez: ahora dice **AFUERA** y conserva el total de la jornada. Puedes repetir el ejercicio.
+
+En la demo pública, las marcaciones pertenecen a la sesión de tu navegador. El panel local también ofrece el recorrido y usa su propio registro de asistencia de prueba.
+
 La demo anterior de EPP en Google Cloud Run esta en: https://safesite-ui-428834791978.us-central1.run.app. Actualmente el enlace no está accesible, segun el estado comunicado por el equipo. Su reactivacion y la comprobacion de que incluya V2 están pendientes; no debe usarse como evidencia de disponibilidad actual. La ejecución local descrita arriba es la alternativa de demostracion.
 
 El despliegue de la nueva versión del panel de pruebas esta documentado en `Documentation/PLAN_DESPLIEGUE_CLOUD_RUN.md`. La verificacion local de WhatsApp, laboratorio y badges esta en `Documentation/VERIFICACION_LOCAL.md`.

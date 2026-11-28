@@ -12,6 +12,12 @@ def test_fusion_conserva_evidencia_hasta_que_haya_otra():
     assert previo == {"casco": True, "gafas": False}
 
 
+def test_chaleco_solo_se_registra_si_fue_detectado():
+    estado = panel.PanelSafeSite._estado_epp
+    assert estado([SimpleNamespace(nombre="vest")])["chaleco"] is True
+    assert estado([SimpleNamespace(nombre="helmet")])["chaleco"] is None
+
+
 def test_badge_estado_consulta_asistencia():
     registro = SimpleNamespace(
         empleado_por_badge=lambda bid: {} if bid == "sin" else {"id_empleado": bid},

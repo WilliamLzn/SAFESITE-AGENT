@@ -23,8 +23,9 @@ from .percepcion import Percepcion
 def nomina_demo():
     return {
         "empleados": {
-            "BDG-007": {"badge": "BDG-007", "id_empleado": "EMP-007", "nombre": "Demo 007",
-                        "estado_badge": "activo", "id_turno": "MANANA", "puesto": "demostración"},
+            **{f"BDG-{n}": {"badge": f"BDG-{n}", "id_empleado": f"EMP-{n}", "nombre": f"Demo {n}",
+                             "estado_badge": "activo", "id_turno": "MANANA", "puesto": puesto}
+               for n, puesto in (("007", "demostración"), ("009", "electricista"), ("010", "soldador"))},
             "BDG-008": {"badge": "BDG-008", "id_empleado": "EMP-008", "nombre": "Demo 008",
                         "estado_badge": "bloqueado", "id_turno": "MANANA", "puesto": "demostración"},
         },
@@ -112,8 +113,10 @@ def crear_app_nube(percepcion=None, *, limite_sesiones=8, caducidad_s=900, segur
     rutas_privadas = {
         "estado", "badge_estado", "badge_jornada_alertas", "badge_marcar", "badge_resumen",
         "badge_todos", "badge_salida_forzada", "whatsapp_toggle", "alerta_manual", "recibir_frame",
+        "simular_reconocimiento", "simulacion_estado", "limpiar_simulacion",
     }
-    solo_lectura = {"estado", "badge_estado", "badge_jornada_alertas", "badge_resumen", "badge_todos"}
+    solo_lectura = {"estado", "badge_estado", "badge_jornada_alertas", "badge_resumen", "badge_todos",
+                    "simulacion_estado"}
 
     def nuevo_panel(carpeta, canal=None):
         ruta = Path(carpeta.name)
@@ -177,14 +180,16 @@ def crear_app_nube(percepcion=None, *, limite_sesiones=8, caducidad_s=900, segur
                         canal_factory is None and request.endpoint in {"whatsapp_toggle", "alerta_manual"}):
                     g.panel_web = panel_vacio
                     return None
-                if canal_factory is None and request.endpoint != "recibir_frame":
+                if canal_factory is None and request.endpoint not in {"recibir_frame", "simular_reconocimiento"}:
                     return jsonify(ok=False, detalle="Activa la cámara antes de marcar."), 409
                 if len(sesiones) >= limite_sesiones:
                     for id_anterior, anterior in sorted(sesiones.items(), key=lambda s: s[1].ultimo):
-                        if ahora - anterior.ultimo >= inactividad_cupo_s and liberar_cupo(id_anterior, anterior):
+                        if (anterior.panel.simulacion.estado["tipo"] != "entrada"
+                                and ahora - anterior.ultimo >= inactividad_cupo_s
+                                and liberar_cupo(id_anterior, anterior)):
                             break
                 if len(sesiones) >= limite_sesiones:
-                    return (jsonify(error="Todos los cupos de cámara están en uso."),
+                    return (jsonify(error="Todos los cupos del panel están en uso. Intenta en unos segundos."),
                             429, {"Retry-After": "5"})
                 carpeta = TemporaryDirectory(prefix="safesite-web-")
                 panel = nuevo_panel(carpeta, canal_factory() if canal_factory is not None else None)
